@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trung bình theo key</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/exercises.js" defer></script>
+</head>
+<body>
+<main>
+
+<div class="crumbs"><a href="../reference/spark-rdd-cheatsheet.html">Cheat sheet</a> · <a href="0001-dem-va-tong-theo-key.html">Bài 1</a> · Bài 2 / 7 · Spark RDD</div>
+<h1>Trung bình theo key</h1>
+<p class="subtitle">Mang theo cặp (tổng, số lượng), rồi chia ở bước cuối.</p>
+
+<div class="goal">
+  <strong>Sau bài này</strong>
+  Bạn làm được trọn phần Big Data của <a href="../materials/exam-2018.pdf">đề 2018</a> (10 điểm): viết <code>PairFunction</code> dạng class,
+  tính trung bình mỗi học sinh, và tính trung bình toàn quốc của mỗi môn.
+</div>
+
+<div class="exercise fill">
+  <div class="label">Khởi động · ôn bài 1 (đừng mở lại bài 1)</div>
+  <p>Web log <code>pageId clientIP</code>. <em>"Compute the number of accesses of each client."</em>.</p>
+<pre>JavaPairRDD&lt;String, Integer&gt; acc = data.mapToPair(l -&gt;
+    new Tuple2&lt;String, Integer&gt;(l.split(" ")[<input data-accept="1" data-show="1">], <input data-accept="1" data-show="1">))
+    .<input data-accept="reduceByKey" data-show="reduceByKey">((a, b) -&gt; a + b);</pre>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="reveal">Xem đáp án</button>
+  <span class="score"></span>
+</div>
+
+<h2>1. Vì sao không chia luôn trong reduceByKey</h2>
+
+<p>Bạn sẽ muốn viết <code>reduceByKey((a, b) -&gt; (a + b) / 2)</code>. Với ba điểm toán 10, 20, 30, thứ tự gộp sẽ làm sai kết quả:</p>
+<pre>((10 + 20) / 2 + 30) / 2 = 22.5     <span class="c">// sai — trung bình thật là 20</span></pre>
+<p>Hàm truyền cho <code>reduceByKey</code> phải giao hoán và kết hợp, vì Spark gộp các value theo thứ tự tùy ý trên từng partition
+<a class="cite" href="../materials/3-spark.pdf#page=12">[slide 12]</a>. Phép cộng thỏa điều đó, còn "trung bình của hai số" thì không.
+Vì vậy ta <strong>chỉ cộng</strong> trong <code>reduceByKey</code> và <strong>chia ở bước cuối</strong>.</p>
+
+<h2>2. Trường hợp dễ: số điểm cố định (đề 2018, câu 2 — 3 điểm)</h2>
+
+<p>Đề nói mỗi học sinh có <em>đúng 10 điểm</em>. Vậy chỉ cần tính tổng theo studentId như bài 1, rồi chia cho 10:</p>
+<pre>JavaPairRDD&lt;String, Integer&gt; notes   = data.mapToPair(new GetNote());   <span class="c">// (studentId, mark) — xem mục 3</span>
+JavaPairRDD&lt;String, Integer&gt; sums    = notes.reduceByKey((a, b) -&gt; a + b);
+JavaPairRDD&lt;String, Double&gt;  averages = sums.mapValues(s -&gt; s / 10.0);</pre>
+
+<p><code>mapValues(f)</code> áp dụng <code>f</code> lên <em>value</em> của mỗi cặp và giữ nguyên key
+<a class="cite" href="../materials/3-spark.pdf#page=31">[slide 31]</a>. Viết <code>10.0</code> chứ không viết <code>10</code>: nếu chia số nguyên thì
+145 / 10 = 14, mất phần 0.5.</p>
+
+<h2>3. PairFunction dạng class (đề 2018, câu 1 — 1 điểm)</h2>
+
+<p>Đề hỏi <em>"Give the Java implementation of a function (PairFunction)"</em>, tức là bạn phải viết dưới dạng class như slide 31, không phải lambda:</p>
+<pre>class GetNote implements PairFunction&lt;<b>String</b>, <span class="k">String</span>, <span class="v">Integer</span>&gt; {
+<span class="c">                                 //  T (1 dòng) key   value</span>
+    public Tuple2&lt;<span class="k">String</span>, <span class="v">Integer</span>&gt; call(<b>String</b> l) {
+        return new Tuple2&lt;<span class="k">String</span>, <span class="v">Integer</span>&gt;(<span class="k">l.split(" ")[0]</span>,
+                                           <span class="v">Integer.parseInt(l.split(" ")[2])</span>);
+    }
+}
+<span class="c">// dùng:</span>  data.mapToPair(new GetNote())</pre>
+<p>Quy tắc: <code>PairFunction&lt;T, K, V&gt;</code>, trong đó <code>T</code> là <em>kiểu của một phần tử trong RDD đầu vào</em>. Với <code>data</code> là <code>JavaRDD&lt;String&gt;</code> (mỗi phần tử là một dòng) thì <code>T = String</code>. Hàm <code>call(T)</code> nhận <em>một</em> phần tử và trả về <code>Tuple2&lt;K, V&gt;</code>. Ba chỗ ghi kiểu phải khớp nhau
+<a class="cite" href="../materials/3-spark.pdf#page=31">[slide 31]</a>. Class này làm đúng việc của lambda <code>l -&gt; new Tuple2…</code> ở bài 1.</p>
+
+<h2>4. Trường hợp tổng quát: số điểm thay đổi (câu 3 + 4 — 6 điểm)</h2>
+
+<p>Không biết mỗi môn có bao nhiêu điểm, nên phải <strong>tự đếm</strong>. Mỗi dòng mang theo value là cặp <span class="v">(note, 1)</span>.
+<code>reduceByKey</code> cộng thành phần thứ nhất ra tổng điểm, cộng thành phần thứ hai ra số lượng điểm
+<a class="cite" href="../materials/3-spark.pdf#page=32">[slide 32]</a>.</p>
+
+<pre>class GetMatiereNote implements PairFunction&lt;String, String, Tuple2&lt;Integer, Integer&gt;&gt; {
+    public Tuple2&lt;String, Tuple2&lt;Integer, Integer&gt;&gt; call(String l) {
+        return new Tuple2&lt;String, Tuple2&lt;Integer, Integer&gt;&gt;(<span class="k">l.split(" ")[1]</span>,
+                   <span class="v">new Tuple2&lt;Integer, Integer&gt;(Integer.parseInt(l.split(" ")[2]), 1)</span>);
+    }
+}
+
+JavaPairRDD&lt;String, Tuple2&lt;Integer, Integer&gt;&gt; nc = data.mapToPair(new GetMatiereNote());
+JavaPairRDD&lt;String, Tuple2&lt;Integer, Integer&gt;&gt; tot = nc.reduceByKey((t1, t2) -&gt;
+    new Tuple2&lt;Integer, Integer&gt;(t1._1 + t2._1, t1._2 + t2._2));
+JavaPairRDD&lt;String, Double&gt; moy = tot.mapValues(t -&gt; (double) t._1 / t._2);</pre>
+
+<div class="flow">
+  <div class="stage"><b>data</b>111 math 12<br>222 math 16<br>333 math 8</div>
+  <div class="stage"><b>nc</b> <span class="op">mapToPair</span><br>(math, (12, 1))<br>(math, (16, 1))<br>(math, (8, 1))</div>
+  <div class="stage"><b>tot</b> <span class="op">reduceByKey</span><br>(math, (36, 3))</div>
+  <div class="stage"><b>moy</b> <span class="op">mapValues</span><br>(math, 12.0)</div>
+</div>
+
+<p><code>t._1</code> và <code>t._2</code> lấy phần thứ nhất và thứ hai của một <code>Tuple2</code>. Slide của giảng viên viết như vậy;
+<code>t._1()</code> cũng biên dịch được. Câu 3 còn bắt <em>"explain what this function returns"</em>. Bạn có thể ghi:</p>
+<p class="note"><em>"It returns a pair (discipline, (mark, 1)): the key is the discipline; the value is a pair whose first element is the mark
+and whose second element is 1. After reduceByKey, this gives for each discipline the sum of the marks and the number of marks."</em></p>
+
+<h2>5. Luyện tập</h2>
+
+<div class="exercise fill">
+  <div class="label">Bài A · PairFunction (studentId, mark)</div>
+<pre>class GetNote implements PairFunction&lt;<input data-accept="String" data-show="String">, <input data-accept="String" data-show="String">, <input data-accept="Integer" data-show="Integer">&gt; {
+    public <input data-accept="Tuple2<String,Integer>" data-show="Tuple2<String, Integer>"> call(String l) {
+        return new Tuple2&lt;String, Integer&gt;(l.split(" ")[<input data-accept="0" data-show="0">],
+                                           Integer.parseInt(l.split(" ")[<input data-accept="2" data-show="2">]));
+    }
+}
+JavaPairRDD&lt;String, Integer&gt; notes = data.<input data-accept="mapToPair" data-show="mapToPair">(<input data-accept="newGetNote\(\)" data-show="new GetNote()">);</pre>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="reveal">Xem đáp án</button>
+  <span class="score"></span>
+</div>
+
+<div class="exercise fill">
+  <div class="label">Bài B · Chạy code mục 4 trong đầu</div>
+<pre>111 math 12
+222 math 16
+111 physics 10
+333 math 8</pre>
+  <p>Dòng 3 sau <code>mapToPair</code>: <input data-accept='\("?physics"?,\(10,1\)\)' data-show="(physics, (10, 1))" placeholder="(?, (?, ?))"></p>
+  <p>Sau <code>reduceByKey</code>: (math, (<input data-accept="36" data-show="36">, <input data-accept="3" data-show="3">))
+     · (physics, (<input data-accept="10" data-show="10">, <input data-accept="1" data-show="1">))</p>
+  <p>Sau <code>mapValues</code>: math → <input data-accept="12(\.0+)?" data-show="12.0"> · physics → <input data-accept="10(\.0+)?" data-show="10.0"></p>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="reveal">Xem đáp án</button>
+  <span class="score"></span>
+</div>
+
+<div class="exercise write">
+  <div class="label">Bài C · Đề 2018 câu 4 (4 điểm), viết từ đầu</div>
+  <p><em>"Give the Spark program which computes the average in each discipline."</em> (số điểm mỗi học sinh không cố định).
+  Dùng class hay lambda đều được. Che mục 4 lại trước khi viết. Đừng khai báo lại <code>sc</code> hay <code>data</code>.</p>
+  <textarea placeholder="JavaRDD<String> data = sc.textFile(inputFile);&#10;..."></textarea>
+  <script type="application/json" class="checks">[
+    {"re": "mapToPair", "msg": "Dùng mapToPair (với lambda hoặc new TênClass())"},
+    {"re": "(split\\(\"[ ,]?\"\\)|\\w)\\[1\\]", "msg": "Key = discipline, tức cột 1"},
+    {"re": "(parseInt|valueOf)\\([^;]*\\[2\\]\\)\\)?,1\\)", "msg": "Value = (note, 1): new Tuple2<Integer, Integer>(Integer.parseInt(…[2]), 1)"},
+    {"re": "JavaPairRDD<String,Tuple2<Integer,Integer>>", "msg": "Kiểu trung gian JavaPairRDD<String, Tuple2<Integer, Integer>>"},
+    {"re": "reduceByKey\\(\\(?(\\w+),(\\w+)\\)?->newTuple2(<Integer,Integer>|<>)?\\(\\1\\._1(\\(\\))?\\+\\2\\._1(\\(\\))?,\\1\\._2(\\(\\))?\\+\\2\\._2(\\(\\))?\\)\\)", "msg": "reduceByKey cộng từng thành phần: new Tuple2<Integer, Integer>(t1._1 + t2._1, t1._2 + t2._2)"},
+    {"re": "mapValues\\([^;]*\\._1(\\(\\))?(\\*1\\.0)?/[^;]*\\._2", "msg": "mapValues chia tổng (._1) cho số lượng (._2)"},
+    {"re": "\\(double\\)|1\\.0\\*|\\*1\\.0", "msg": "Ép sang double để không bị chia nguyên"}
+  ]</script>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="solution">Xem lời giải</button>
+  <ul class="checklist"></ul>
+  <div class="solution">
+<pre>JavaPairRDD&lt;String, Tuple2&lt;Integer, Integer&gt;&gt; nc = data.mapToPair(l -&gt;
+    new Tuple2&lt;String, Tuple2&lt;Integer, Integer&gt;&gt;(<span class="k">l.split(" ")[1]</span>,
+        <span class="v">new Tuple2&lt;Integer, Integer&gt;(Integer.parseInt(l.split(" ")[2]), 1)</span>));
+
+JavaPairRDD&lt;String, Tuple2&lt;Integer, Integer&gt;&gt; tot = nc.reduceByKey((t1, t2) -&gt;
+    new Tuple2&lt;Integer, Integer&gt;(t1._1 + t2._1, t1._2 + t2._2));
+
+JavaPairRDD&lt;String, Double&gt; moy = tot.mapValues(t -&gt; (double) t._1 / t._2);</pre>
+  <p class="muted">Lời giải này đã được biên dịch với Spark 3.5.3. Muốn mình chấm bằng trình biên dịch thật thì dán code của bạn vào chat.</p>
+  </div>
+</div>
+
+<h2>6. Kiểm tra trí nhớ</h2>
+<p class="muted">Trả lời bằng trí nhớ trước, rồi mới xem lại bài.</p>
+
+<div class="exercise mcq" data-correct="1">
+  <div class="label">Câu 1</div>
+  <p>Vì sao không dùng <code>reduceByKey((a, b) -&gt; (a + b) / 2)</code> để tính trung bình?</p>
+  <div class="options">
+    <button>Spark cấm phép chia trong một lambda</button>
+    <button>kết quả phụ thuộc thứ tự gộp</button>
+    <button>reduceByKey chỉ nhận được phép cộng thôi</button>
+    <button>chia số nguyên sẽ làm tròn xuống</button>
+  </div>
+  <p class="why">Hàm đó không có tính kết hợp: ((10+20)/2+30)/2 = 22.5 ≠ 20. Phép chia số nguyên đúng là cũng gây làm tròn, nhưng có dùng double thì kết quả vẫn sai.</p>
+</div>
+
+<div class="exercise mcq" data-correct="3">
+  <div class="label">Câu 2</div>
+  <p>Mỗi học sinh đúng 10 điểm, <code>sums</code> là <code>(studentId, tổng)</code>. Bước cuối là gì?</p>
+  <div class="options">
+    <button><code>sums.map(s -&gt; s / 10.0)</code></button>
+    <button><code>sums.mapValues(s -&gt; s / 10)</code></button>
+    <button><code>sums.reduceByKey((a, b) -&gt; a / 10)</code></button>
+    <button><code>sums.mapValues(s -&gt; s / 10.0)</code></button>
+  </div>
+  <p class="why"><code>mapValues</code> chỉ đụng tới value. <code>map</code> sẽ nhận cả cặp <code>Tuple2</code>. Viết <code>/ 10</code> thì là chia nguyên.</p>
+</div>
+
+<div class="exercise mcq" data-correct="0">
+  <div class="label">Câu 3</div>
+  <p>Trong <code>PairFunction&lt;String, String, Integer&gt;</code>, ba kiểu lần lượt là gì?</p>
+  <div class="options">
+    <button>dòng vào, kiểu key, kiểu value</button>
+    <button>kiểu key, kiểu value, dòng vào</button>
+    <button>dòng vào, kiểu value, kiểu key</button>
+    <button>kiểu key, dòng vào, kiểu value</button>
+  </div>
+  <p class="why">Kiểu đầu vào đứng trước, tiếp theo là hai kiểu của <code>Tuple2</code> mà <code>call</code> trả về.</p>
+</div>
+
+<div class="exercise mcq" data-correct="2">
+  <div class="label">Câu 4 · bài Store, slide 30</div>
+  <p>Dòng <code>storeid productid number totalprice</code>. Đề hỏi <em>"the average price (per item) of each product"</em>. <code>mapToPair</code> nên sinh ra cặp nào?</p>
+  <div class="options">
+    <button>(productid, (totalprice, 1))</button>
+    <button>(storeid, (totalprice, number))</button>
+    <button>(productid, (totalprice, number))</button>
+    <button>(productid, (number, 1))</button>
+  </div>
+  <p class="why">Giá trung bình một món = tổng tiền / tổng <em>số món</em>, không phải / số giao dịch. Vì vậy thành phần thứ hai là <code>number</code> chứ không phải 1. Giảng viên giải đúng như thế ở <a href="../materials/3-spark.pdf#page=32">slide 32</a>.</p>
+</div>
+
+<div class="source">
+  <strong>Nguồn chính nên đọc (10 phút)</strong>
+  Slide 30–34 trong <a href="../materials/3-spark.pdf#page=30">3-spark.pdf</a>: giảng viên giải bài Store "prix moyen" theo 4 cách (join, Tuple2, trung bình gộp, lambda).
+  Đọc phần ghi chú: đề 2018 chấm đúng theo khung này.
+</div>
+
+<div class="ask">
+  <strong>Còn chỗ nào chưa rõ?</strong>
+  Hỏi lại mình (Claude) trong chat, ví dụ "tại sao phải ép (double)?" hay "Tuple2 lồng nhau đọc thế nào?".
+  Dán bài C vào chat, mình sẽ chấm bằng trình biên dịch Spark thật.
+</div>
+
+<nav class="next">
+  <span><a href="0001-dem-va-tong-theo-key.html">← Bài 1: Đếm và tổng theo key</a></span>
+  <span><a href="0003-phan-tu-lon-nhat.html">Bài 3: Phần tử lớn nhất →</a></span>
+</nav>
+
+</main>
+</body>
+</html>

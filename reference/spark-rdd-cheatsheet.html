@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spark RDD cheat sheet</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body class="ref">
+<main>
+
+<div class="crumbs">Reference · cập nhật sau mỗi bài · in ra mang vào phòng thi (documents autorisés)</div>
+<h1>Spark RDD (Java) — cheat sheet thi</h1>
+<p class="subtitle">Các mẫu code đã học, gom lại để tra nhanh. Mỗi mẫu ghi rõ đề nào đã ra.</p>
+
+<div class="cols">
+
+<div class="card">
+<h2>Khung bài làm</h2>
+<pre>JavaRDD&lt;String&gt; data = sc.textFile(inputFile);   <span class="c">// đề cho sẵn</span>
+<span class="c">// cột thứ n của dòng l (đánh số từ 0)</span>
+l.split(" ")[n]                       <span class="c">// String</span>
+Integer.parseInt(l.split(" ")[n])     <span class="c">// int, khi cần cộng</span></pre>
+</div>
+
+<div class="card">
+<h2>Công thức 3 bước</h2>
+<table>
+<tr><th>Bước</th><th>Câu hỏi</th></tr>
+<tr><td><span class="k">Key</span></td><td>"for each <b>X</b>" → cột của X</td></tr>
+<tr><td><span class="v">Value</span></td><td>đếm dòng → <code>1</code>; cộng cột → <code>parseInt(cột)</code></td></tr>
+<tr><td>Gộp</td><td><code>reduceByKey((a, b) -&gt; a + b)</code></td></tr>
+</table>
+</div>
+
+<div class="card">
+<h2>Mẫu 1 · Đếm / tổng theo key <small><a href="../lessons/0001-dem-va-tong-theo-key.html">bài 1</a></small></h2>
+<pre>JavaPairRDD&lt;String, Integer&gt; pairs = data.mapToPair(l -&gt;
+    new Tuple2&lt;String, Integer&gt;(<span class="k">l.split(" ")[K]</span>, <span class="v">VALUE</span>));
+JavaPairRDD&lt;String, Integer&gt; res =
+    pairs.reduceByKey((a, b) -&gt; a + b);</pre>
+<table>
+<tr><th>Đề</th><th>K</th><th>VALUE</th></tr>
+<tr><td>Web log Q1: accesses per page</td><td>0</td><td><code>1</code></td></tr>
+<tr><td>2020 Q1: sales per product</td><td>1</td><td><code>parseInt([2])</code></td></tr>
+<tr><td>revenue per store</td><td>0</td><td><code>parseInt([3])</code></td></tr>
+<tr><td>WordCount (slide 15)</td><td colspan="2">flatMap tách từ, rồi <code>(w, 1)</code></td></tr>
+</table>
+</div>
+
+<div class="card">
+<h2>Kiểu dữ liệu</h2>
+<table>
+<tr><th>Biểu thức</th><th>Trả về</th></tr>
+<tr><td><code>sc.textFile(f)</code></td><td><code>JavaRDD&lt;String&gt;</code> (1 phần tử = 1 dòng)</td></tr>
+<tr><td><code>rdd.mapToPair(f)</code></td><td><code>JavaPairRDD&lt;K, V&gt;</code> ✓ có reduceByKey</td></tr>
+<tr><td><code>rdd.map(f)</code> trả Tuple2</td><td><code>JavaRDD&lt;Tuple2&gt;</code> ✗ không có reduceByKey</td></tr>
+<tr><td><code>pair.reduceByKey(f)</code></td><td><code>JavaPairRDD&lt;K, V&gt;</code>, mỗi key một lần</td></tr>
+<tr><td><code>pair.mapValues(f)</code></td><td><code>JavaPairRDD&lt;K, W&gt;</code>, giữ key, đổi value</td></tr>
+</table>
+</div>
+
+<div class="card">
+<h2>Lý thuyết đã gặp</h2>
+<p><b>map vs reduceByKey (network)</b> — <em>map() runs locally on each partition, with no network communication. reduceByKey() must group the values of the same key: this causes a shuffle, i.e. data exchanged over the network between nodes.</em>
+<a class="cite" href="https://spark.apache.org/docs/latest/rdd-programming-guide.html#shuffle-operations">[guide]</a></p>
+<p><b>Partition</b> — mảnh của RDD nằm trên một máy (thường ứng với một block HDFS), đơn vị xử lý song song. <a class="cite" href="../materials/3-spark.pdf#page=10">[slide 10]</a></p>
+</div>
+
+<div class="card">
+<h2>Mẫu 2 · Trung bình theo key <small><a href="../lessons/0002-trung-binh-theo-key.html">bài 2</a></small></h2>
+<p class="muted">Không bao giờ chia trong reduceByKey (không kết hợp). Cộng trước, chia sau bằng <code>mapValues</code>.</p>
+<pre><span class="c">// số lượng cố định (vd. đúng 10 điểm): tổng rồi chia</span>
+sums.mapValues(s -&gt; s / 10.0);              <span class="c">// 10.0, không phải 10</span>
+
+<span class="c">// số lượng thay đổi: value = (giá trị, 1)</span>
+JavaPairRDD&lt;String, Tuple2&lt;Integer, Integer&gt;&gt; nc = data.mapToPair(l -&gt;
+    new Tuple2&lt;String, Tuple2&lt;Integer, Integer&gt;&gt;(<span class="k">l.split(" ")[K]</span>,
+        new Tuple2&lt;Integer, Integer&gt;(<span class="v">Integer.parseInt(l.split(" ")[V])</span>, 1)));
+JavaPairRDD&lt;String, Tuple2&lt;Integer, Integer&gt;&gt; tot = nc.reduceByKey((t1, t2) -&gt;
+    new Tuple2&lt;Integer, Integer&gt;(t1._1 + t2._1, t1._2 + t2._2));
+JavaPairRDD&lt;String, Double&gt; moy = tot.mapValues(t -&gt; (double) t._1 / t._2);</pre>
+<table>
+<tr><th>Đề</th><th>K</th><th>value</th></tr>
+<tr><td>2018 Q2: average per student (10 marks)</td><td>0</td><td>mark → tổng / 10.0</td></tr>
+<tr><td>2018 Q4: average per discipline</td><td>1</td><td>(mark, 1)</td></tr>
+<tr><td>Slide 30: average price per product</td><td>1</td><td>(totalprice, <b>number</b>)</td></tr>
+</table>
+</div>
+
+<div class="card">
+<h2>PairFunction dạng class <small>(đề 2018 Q1, Q3)</small></h2>
+<pre>class GetX implements PairFunction&lt;String, <span class="k">K</span>, <span class="v">V</span>&gt; {
+    public Tuple2&lt;<span class="k">K</span>, <span class="v">V</span>&gt; call(String l) {
+        return new Tuple2&lt;<span class="k">K</span>, <span class="v">V</span>&gt;(…, …);
+    }
+}
+data.mapToPair(new GetX());</pre>
+<p><b>"Explain what this function returns"</b>: <em>It returns a pair (key, value): the key is …, the value is …; after reduceByKey we obtain …</em></p>
+<p><code>t._1</code>, <code>t._2</code> (hoặc <code>t._1()</code>); lồng nhau: <code>t._2._1</code>.</p>
+</div>
+
+<div class="card">
+<h2>Bẫy đã gặp</h2>
+<ul>
+<li>Không đặt tên biến là <code>sc</code> hay <code>data</code>: đã có sẵn → lỗi <em>variable sc is already defined</em>.</li>
+<li><code>split</code> trả String, đánh số từ 0 → <code>Integer.parseInt</code>.</li>
+<li>Mảng đếm từ 0: <code>l.split(" ")[0]</code>. Tuple2 đếm từ 1: <code>t._1</code>, <code>t._2</code> (không có <code>t._0</code>).</li>
+<li><code>map</code> trả Tuple2 ≠ <code>mapToPair</code>.</li>
+<li><code>take(1)</code> trả <code>List</code> → <code>.get(0)</code>; sau swap, id ở <code>._2</code>.</li>
+<li>Chia nguyên: <code>145 / 10 = 14</code> → dùng <code>10.0</code> hoặc <code>(double)</code>.</li>
+</ul>
+</div>
+
+<div class="card">
+<h2>Mẫu 3 · Lớn nhất: swap → sortByKey(false) → take(1) <small><a href="../lessons/0003-phan-tu-lon-nhat.html">bài 3</a></small></h2>
+<pre><span class="c">// total = (id, số)  →  in id có số lớn nhất</span>
+List&lt;Tuple2&lt;Integer, String&gt;&gt; top = total
+    .mapToPair(t -&gt; new Tuple2&lt;Integer, String&gt;(t._2, t._1))  <span class="c">// swap</span>
+    .sortByKey(false)                                         <span class="c">// giảm dần</span>
+    .take(1);                                                 <span class="c">// ACTION → List</span>
+System.out.println(top.get(0)._2);
+
+<span class="c">// không sort, 1 lượt:</span>
+Tuple2&lt;String, Integer&gt; best = total.reduce((a, b) -&gt; a._2 &gt;= b._2 ? a : b);</pre>
+<table>
+<tr><th>Đề</th><th>total từ</th></tr>
+<tr><td>2020 Q2 / Store Q2: best-selling product</td><td>mẫu 1, key cột 1, value cột 2</td></tr>
+<tr><td>Web log Q3: page with highest %</td><td>mẫu 1 (key cột 0, value 1)</td></tr>
+</table>
+<p class="muted"><code>sortByKey()</code> = tăng dần → in ra phần tử NHỎ nhất.</p>
+</div>
+
+<div class="card">
+<h2>Transformation vs Action</h2>
+<table>
+<tr><th>Transformation (lazy, trả RDD)</th><th>Action (chạy thật, trả về driver)</th></tr>
+<tr><td>map, mapToPair, flatMap, filter, reduceByKey, mapValues, sortByKey, join, distinct</td><td>take(n) → List · first() → T · count() → long · collect() → List · reduce(f) → T · countByKey() → Map · saveAsTextFile</td></tr>
+</table>
+<p><em>"A transformation creates a new RDD and is evaluated lazily. An action computes a result returned to the driver program and triggers the execution of the pending transformations."</em></p>
+</div>
+
+<div class="card">
+<h2>Mẫu 4 · Số X khác nhau cho mỗi Y: distinct <small><a href="../lessons/0004-distinct-va-phan-tram.html">bài 4</a></small></h2>
+<pre>JavaPairRDD&lt;String, Integer&gt; nb = data
+    .mapToPair(l -&gt; new Tuple2&lt;String, String&gt;(<span class="k">l.split(" ")[Y]</span>, <span class="v">l.split(" ")[X]</span>))
+    .distinct()                                       <span class="c">// mỗi cặp (Y, X) 1 lần</span>
+    .mapToPair(t -&gt; new Tuple2&lt;String, Integer&gt;(t._1, 1))
+    .reduceByKey((a, b) -&gt; a + b);
+<span class="c">// hoặc: .distinct().countByKey()  → Map&lt;String, Long&gt; ở driver</span></pre>
+<table>
+<tr><th>Đề</th><th>Y (key)</th><th>X (value)</th></tr>
+<tr><td>2020 Q3 / Store Q3: nb of stores per product</td><td>1</td><td>0</td></tr>
+<tr><td>distinct pages per client</td><td>1</td><td>0 (web log)</td></tr>
+</table>
+<p class="muted">distinct trên cặp: trùng = trùng cả key lẫn value.</p>
+</div>
+
+<div class="card">
+<h2>Mẫu 5 · Phần trăm <small><a href="../lessons/0004-distinct-va-phan-tram.html">bài 4</a></small></h2>
+<pre>long total = data.count();                          <span class="c">// ACTION</span>
+JavaPairRDD&lt;String, Double&gt; pct = counts.mapValues(c -&gt; 100.0 * c / total);
+<span class="c">// max % → swap với Tuple2&lt;Double, String&gt;, sortByKey(false), take(1)</span></pre>
+<p class="muted"><code>100.0</code> đứng trước, nếu không thì chia nguyên ra 0. Đọc biến driver trong lambda thì được (bản sao), sửa thì không (slide 13).</p>
+</div>
+
+<div class="card">
+<h2>Mẫu 6 · Max theo từng nhóm <small><a href="../lessons/0005-max-theo-nhom.html">bài 5</a></small></h2>
+<pre><span class="c">// 1. key ghép ((A, B), v) rồi cộng</span>
+JavaPairRDD&lt;Tuple2&lt;String, String&gt;, Integer&gt; abCount = data.mapToPair(l -&gt;
+        new Tuple2&lt;Tuple2&lt;String, String&gt;, Integer&gt;(
+            new Tuple2&lt;String, String&gt;(l.split(" ")[A], l.split(" ")[B]), 1))
+    .reduceByKey((a, b) -&gt; a + b);
+<span class="c">// 2. đổi key: ((A, B), n) → (B, (A, n))</span>
+JavaPairRDD&lt;String, Tuple2&lt;String, Integer&gt;&gt; byB = abCount.mapToPair(t -&gt;
+    new Tuple2&lt;String, Tuple2&lt;String, Integer&gt;&gt;(t._1._2,
+        new Tuple2&lt;String, Integer&gt;(t._1._1, t._2)));
+<span class="c">// 3. giữ cái lớn hơn</span>
+JavaPairRDD&lt;String, Tuple2&lt;String, Integer&gt;&gt; best =
+    byB.reduceByKey((a, b) -&gt; a._2 &gt;= b._2 ? a : b);</pre>
+<table>
+<tr><th>Đề</th><th>(A, B)</th><th>v</th></tr>
+<tr><td>Web log Q4: most accessed page per client</td><td>(page [0], client [1])</td><td>1</td></tr>
+<tr><td>best product per store</td><td>(product [1], store [0])</td><td>number [2]</td></tr>
+</table>
+<p class="muted"><code>t = ((p1, c1), 3)</code>: <code>t._1._1</code> = p1, <code>t._1._2</code> = c1, <code>t._2</code> = 3.</p>
+</div>
+
+<div class="card">
+<h2>Lý thuyết đề 2020 · câu mẫu <small><a href="../lessons/0006-ly-thuyet.html">bài 6</a></small></h2>
+<p><b>HPC vs Big Data cluster</b> — <em>HPC: storage separated from compute, data moved over the network to the computation. Big Data: each node has storage + compute, data split into blocks on the nodes, computation moved to the data (data locality).</em></p>
+<p><b>HDFS replication</b> — <em>(1) fault tolerance: blocks still available if a node crashes; (2) data locality / load balancing: a map can run on any node holding a copy.</em> <a class="cite" href="../materials/2-hadoop.pdf#page=8">[hadoop 8]</a></p>
+<p><b>Partitions</b> — <em>RDD split into partitions distributed over the nodes; each processed by a task on its node, in parallel (unit of parallelism); with textFile(), one partition = one HDFS block.</em> <a class="cite" href="../materials/3-spark.pdf#page=10">[spark 9–11]</a></p>
+<p><b>Spark vs Streaming</b> — <em>Spark: batch on stored data, job terminates. Streaming: data arrive continuously, cut into batches per time interval; a DStream is a sequence of RDDs, each operation applied to every RDD; runs indefinitely.</em> <a class="cite" href="../materials/4-streaming.pdf#page=3">[stream 3]</a></p>
+<p><b>Scalability</b> — <em>adding nodes increases storage and computing capacity, so larger datasets are processed (or faster) without changing the program.</em> <a class="cite" href="../materials/2-hadoop.pdf#page=6">[hadoop 6]</a></p>
+<p><b>Spark faster than Hadoop</b> — <em>data kept in memory between jobs (one JVM per node) instead of written to HDFS.</em> · <b>Combiner</b> — <em>aggregates at the map output before the network.</em> · <b>Storm</b> — <em>spout = source, bolt = processing, topology runs forever; Nimbus ≈ ResourceManager, Supervisor ≈ NodeManager.</em></p>
+</div>
+
+<div class="card">
+<h2>Mẫu 7 · join hai file <small><a href="../lessons/0007-de-thi-thu.html">bài 7</a></small></h2>
+<pre>// a: (K, V)   b: (K, W)   →   (K, (V, W))
+JavaPairRDD&lt;String, Tuple2&lt;Integer, String&gt;&gt; joined = minutes.join(genres);
+JavaPairRDD&lt;String, Integer&gt; perGenre = joined
+    .mapToPair(t -&gt; new Tuple2&lt;String, Integer&gt;(t._2._2, t._2._1))
+    .reduceByKey((a, b) -&gt; a + b);</pre>
+<p class="muted">Value của RDD gọi join là <code>._2._1</code>, của RDD truyền vào là <code>._2._2</code>. join gây shuffle. <a class="cite" href="../materials/3-spark.pdf#page=35">[slide 31, 35]</a></p>
+</div>
+
+<div class="card">
+<h2>Streaming: cửa sổ thời gian <small><a href="../lessons/0007-de-thi-thu.html">bài 7</a></small></h2>
+<pre>JavaPairDStream&lt;String, Integer&gt; pm = lines.mapToPair(...);
+JavaPairDStream&lt;String, Integer&gt; lastHour = pm.reduceByKeyAndWindow(
+    (a, b) -&gt; a + b, Durations.minutes(60), Durations.minutes(1));
+lastHour.print();
+ssc.start(); ssc.awaitTermination();</pre>
+<p class="muted">window = độ dài cửa sổ, slide = bao lâu tính lại một lần. <a class="cite" href="../materials/4-streaming.pdf#page=16">[streaming 10, 16–17]</a></p>
+</div>
+
+</div>
+</main>
+</body>
+</html>

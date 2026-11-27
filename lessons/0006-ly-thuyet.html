@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lý thuyết Big Data</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/exercises.js" defer></script>
+</head>
+<body>
+<main>
+
+<div class="crumbs"><a href="../reference/spark-rdd-cheatsheet.html">Cheat sheet</a> · <a href="0001-dem-va-tong-theo-key.html">Bài 1</a> · <a href="0002-trung-binh-theo-key.html">Bài 2</a> · <a href="0003-phan-tu-lon-nhat.html">Bài 3</a> · <a href="0004-distinct-va-phan-tram.html">Bài 4</a> · <a href="0005-max-theo-nhom.html">Bài 5</a> · Bài 6 / 7 · Lý thuyết</div>
+<h1>Lý thuyết: 10 điểm câu hỏi ngắn</h1>
+<p class="subtitle">Sáu câu của đề 2020, mỗi câu một câu trả lời mẫu bằng tiếng Anh, kèm slide gốc.</p>
+
+<div class="goal">
+  <strong>Sau bài này</strong>
+  Bạn trả lời được cả sáu câu lý thuyết của <a href="../materials/exam-2020.pdf">exam-2020.pdf</a> (10 điểm) bằng 2–3 câu tiếng Anh,
+  và nhận ra các câu hỏi gần giống về Hadoop, Spark Streaming và Storm.
+</div>
+
+<div class="exercise fill">
+  <div class="label">Khởi động · ôn bài 5 và bài 4 (đừng mở lại)</div>
+  <p>Đổi key <code>t = ((page, client), n)</code> thành <code>(client, (page, n))</code>:</p>
+<pre>new Tuple2&lt;String, Tuple2&lt;String, Integer&gt;&gt;(t.<input data-accept="_1(\(\))?\._2(\(\))?" data-show="_1._2">, new Tuple2&lt;String, Integer&gt;(t.<input data-accept="_1(\(\))?\._1(\(\))?" data-show="_1._1">, t.<input data-accept="_2(\(\))?" data-show="_2">))</pre>
+  <p><em>"Compute the number of accesses for each page."</em> Có cần <code>distinct()</code> không? (yes / no) <input data-accept="[Nn]o|[Kk]h[oô]ng" data-show="no"></p>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="reveal">Xem đáp án</button>
+  <span class="score"></span>
+</div>
+
+<h2>1. Cách lấy điểm phần lý thuyết</h2>
+<p>Đề yêu cầu <em>"each answer must be concise and written in the box"</em>, và mỗi ô trả lời chỉ có 3–5 dòng. Giảng viên chấm theo <b>ý chính</b>, không theo độ dài. Quy tắc nên dùng:</p>
+<ul>
+  <li><b>1 điểm ≈ 1 ý</b>. Câu 2 điểm cần hai ý: <em>cái gì</em> và <em>vì sao / hệ quả</em>.</li>
+  <li>Viết đúng <b>từ khóa của slide</b>: <em>block, partition, node, locally, network, shuffle, replicated, batch, DStream</em>. Người chấm dò những từ này.</li>
+  <li>Câu đầu trả lời thẳng câu hỏi. Câu sau giải thích. Không cần mở bài.</li>
+</ul>
+<p>Mỗi câu dưới đây có phần giải thích bằng tiếng Việt, rồi đến <b>câu trả lời mẫu bằng tiếng Anh</b> để chép vào bài thi. Bạn thi bằng tiếng Anh nên câu hỏi cũng được dịch sang tiếng Anh.</p>
+
+<h2>2. Sáu câu của đề 2020</h2>
+
+<h3>Q1. HPC cluster vs Big Data cluster (1 điểm)</h3>
+<p class="muted"><em>"What is the main difference between an HPC cluster for parallel computing and a Big Data cluster (running Hadoop applications)?"</em></p>
+<p>Trong cluster HPC, máy tính toán và nơi lưu dữ liệu tách rời nhau. Dữ liệu nằm trên một hệ lưu trữ chung, và mỗi lần tính phải <b>chuyển dữ liệu qua mạng tới chỗ tính</b>.
+Trong cluster Big Data, <b>mỗi node vừa có đĩa vừa có CPU</b>. File được cắt thành block và rải lên đĩa của các node, rồi <b>chương trình được gửi tới chỗ có dữ liệu</b> (data locality).
+Lý do: dữ liệu quá lớn nên chuyển qua mạng đắt hơn nhiều so với chuyển đoạn code.</p>
+<div class="model"><strong>Model answer</strong>
+In an HPC cluster, storage is separated from the compute nodes, so data must be moved over the network to where the computation runs (compute-intensive workloads).
+In a Big Data cluster, each node provides both storage and computing capacity: data are split into blocks stored on the nodes' disks, and the computation is moved to where the data are (data locality), which avoids moving huge volumes over the network.
+</div>
+<p class="note">Slide 6–7 của <a href="../materials/2-hadoop.pdf#page=6">2-hadoop.pdf</a> viết: <em>"Each node provides storage and compute capacities"</em> và <em>"Treat data where they are stored"</em>. Slide không so sánh trực tiếp với HPC. Vế "HPC tách storage khỏi compute" là kiến thức chung về kiến trúc cluster, không trích từ slide.</p>
+
+<h3>Q2. Hai lý do replicate block trong HDFS (1 điểm)</h3>
+<p class="muted"><em>"Give two reasons why blocks are replicated in HDFS."</em></p>
+<p>Lý do 1 có nguyên văn trong slide: <b>fault tolerance</b>. Mỗi block có 3 bản trên 3 node, nên một node hỏng thì dữ liệu vẫn còn.
+Lý do 2: <b>data locality và song song</b>. Có 3 node giữ block, nên scheduler có 3 lựa chọn để chạy map ngay tại chỗ có dữ liệu, kể cả khi một node đang bận. Nhiều client cũng đọc song song được.</p>
+<div class="model"><strong>Model answer</strong>
+(1) Fault tolerance: if a node crashes, its blocks are still available on other nodes (3 replicas by default).
+(2) Data locality and load balancing: since a block is stored on several nodes, a map task can be scheduled on any node holding a copy, and reads can be served in parallel by different nodes.
+</div>
+<p class="note">Nguồn: slide 6, 8 và 10 của <a href="../materials/2-hadoop.pdf#page=8">2-hadoop.pdf</a> (<em>"a node failure does not compromise the blocks availability"</em>; <em>"a mapper is executed on one node where the block is located"</em>). Lý do 2 suy ra từ hai slide này cộng với <a href="https://hadoop.apache.org/docs/stable/hadoop-project-dist/hadoop-hdfs/HdfsDesign.html#Data_Replication">HDFS Architecture guide</a>.</p>
+
+<h3>Q3. Partition là gì khi chạy một ứng dụng Spark (2 điểm)</h3>
+<p class="muted"><em>"What do partitions correspond to in the execution of a Spark application?"</em></p>
+<p>Ý 1: RDD là một "vector" rất lớn, được <b>cắt thành các mảnh (partitions) nằm trên các node khác nhau</b>.
+Ý 2: mỗi partition được xử lý bởi một task, <b>song song</b>, ngay trên node chứa nó. Partition là <b>đơn vị song song</b>: có 8 partition thì có tối đa 8 task chạy cùng lúc.
+Thêm một chi tiết dễ ghi điểm: với <code>sc.textFile()</code> từ HDFS, <b>mỗi partition ứng với một block HDFS</b>.</p>
+<div class="model"><strong>Model answer</strong>
+An RDD is split into partitions (fragments) distributed over the nodes of the cluster. Each partition is processed by a separate task on the node where it is located, so an operation on an RDD runs in parallel on all partitions: the partition is the unit of parallelism. For an RDD created with textFile() from HDFS, each partition corresponds to an HDFS block.
+</div>
+<p class="note">Nguồn: slide 9–11 của <a href="../materials/3-spark.pdf#page=9">3-spark.pdf</a>: <em>"This vector is partitioned … split into fragments (called partitions) that are distributed on different nodes"</em>, <em>"each partition corresponding to a block in HDFS"</em>.</p>
+
+<h3>Q4. map() vs reduceByKey(): khác gì về giao tiếp mạng (2 điểm)</h3>
+<p class="muted"><em>"In Spark, what is the essential difference between map() and reduceByKey() from the point of view of network communications?"</em></p>
+<p><code>map()</code> biến đổi từng phần tử độc lập, nên mỗi node làm trên partition của mình, <b>không gửi gì qua mạng</b>.
+<code>reduceByKey()</code> phải gom <b>mọi value của cùng một key về cùng một node</b>, mà các value đó nằm rải rác trên nhiều partition. Vì vậy phải trao đổi dữ liệu giữa các node: đó là <b>shuffle</b>, giống bước <em>shuffle &amp; sort</em> giữa map và reduce trong Hadoop.
+Ý cộng điểm: Spark gộp trước trong từng partition (giống <b>combiner</b> của Hadoop) rồi mới gửi, nên lưu lượng mạng giảm.</p>
+<div class="model"><strong>Model answer</strong>
+map() is applied locally on each partition, on the node where the partition is stored: it needs no network communication. reduceByKey() must bring all the pairs with the same key to the same node, so data are exchanged between nodes over the network (a shuffle). Spark first combines the values locally in each partition (like a Hadoop combiner) to reduce this traffic.
+</div>
+<p class="note">Nguồn: slide 14 và 17 của <a href="../materials/2-hadoop.pdf#page=14">2-hadoop.pdf</a> (shuffle, combiner); <a href="https://spark.apache.org/docs/latest/rdd-programming-guide.html#shuffle-operations">Spark RDD guide, mục Shuffle operations</a>.</p>
+
+<h3>Q5. Spark vs Spark Streaming (2 điểm)</h3>
+<p class="muted"><em>"Explain the fundamental difference between Spark and Spark Streaming."</em></p>
+<p>Spark chạy kiểu <b>batch</b>: dữ liệu đã nằm sẵn (trong HDFS) và không đổi; job đọc, tính, rồi kết thúc. Slide gọi là <em>"data don't change / requests change"</em>.
+Spark Streaming xử lý dữ liệu <b>đến liên tục, theo thời gian thực</b>. Luồng dữ liệu bị cắt theo từng khoảng thời gian (batch interval), mỗi khoảng thành một RDD. Một <b>DStream là một chuỗi RDD</b>, và mỗi phép toán được áp lên từng RDD trong chuỗi. Ứng dụng chạy mãi không dừng (<em>"data change / requests don't change"</em>).</p>
+<div class="model"><strong>Model answer</strong>
+Spark processes in batch mode a dataset that is already stored (e.g. in HDFS): the data do not change, the job reads them, computes the result and terminates. Spark Streaming processes data that arrive continuously, in real time: the stream is cut into small batches, one per time interval, so a DStream is a sequence of RDDs and every operation is applied to each RDD of the stream. The application runs indefinitely.
+</div>
+<p class="note">Nguồn: slide 10 của <a href="../materials/1-intro.pdf#page=10">1-intro.pdf</a> (batch vs streaming); slide 2–3 của <a href="../materials/4-streaming.pdf#page=3">4-streaming.pdf</a> (<em>"A DStream is a stream of data, sliced into a sequence of batches, each batch being a RDD"</em>).</p>
+
+<h3>Q6. Scalability trong Spark, trong một câu (2 điểm)</h3>
+<p class="muted"><em>"Summarize in one sentence what is meant by scalability in Spark."</em></p>
+<p>Đề chỉ cho một câu, nên câu đó phải có đủ hai vế: <b>thêm node</b> và <b>năng lực tăng theo</b> (xử lý dữ liệu lớn hơn, hoặc nhanh hơn), mà <b>không phải viết lại chương trình</b>.</p>
+<div class="model"><strong>Model answer</strong>
+Scalability means that by adding nodes to the cluster, we increase its storage and computing capacity, so that larger datasets can be processed (or the same dataset processed faster, in parallel on more partitions) without changing the program.
+</div>
+<p class="note">Nguồn: slide 6 của <a href="../materials/2-hadoop.pdf#page=6">2-hadoop.pdf</a>: <em>"Scalability means here that by adding new nodes (machines), you increase the storage and computing capacity of the platform."</em></p>
+
+<h2>3. Các câu khác có thể ra</h2>
+<p>Đề mỗi năm đổi câu hỏi nhưng vẫn lấy từ cùng bộ slide. Bảng này tóm các ý mà giảng viên nhấn mạnh trong phần ghi chú của slide.</p>
+<table>
+  <tr><th>Câu hỏi</th><th>Câu trả lời mẫu (EN)</th><th>Slide</th></tr>
+  <tr><td>Vì sao Spark nhanh hơn Hadoop?</td><td><em>Hadoop writes intermediate results to HDFS between jobs and starts new JVMs for each job. Spark keeps data in memory between operations (one JVM per node) and only goes to disk if memory is not sufficient.</em></td><td><a href="../materials/3-spark.pdf#page=4">spark 4–6</a></td></tr>
+  <tr><td>Transformation vs action</td><td><em>A transformation creates a new RDD and is computed lazily; an action computes a value returned to the driver (or saved) and triggers the computation.</em> (bài 3)</td><td><a href="../materials/3-spark.pdf#page=11">spark 11</a></td></tr>
+  <tr><td>Biến của driver dùng trong lambda</td><td><em>Driver variables are serialized and copied to each node, they are not global: modifying them in an operation gives wrong results. Use Accumulator (read-write) or Broadcast (read-only) variables.</em></td><td><a href="../materials/3-spark.pdf#page=13">spark 13, 23–24</a></td></tr>
+  <tr><td>Combiner trong Hadoop</td><td><em>A combiner aggregates the pairs at the output of each map, on the map's node, before they go through the network: it reduces network traffic. It often uses the same function as the reduce.</em></td><td><a href="../materials/2-hadoop.pdf#page=17">hadoop 17</a></td></tr>
+  <tr><td>NameNode / DataNode</td><td><em>A DataNode runs on each node and reads/writes blocks locally. The NameNode is the entry point: it stores each file's pathname and the location of its blocks.</em></td><td><a href="../materials/2-hadoop.pdf#page=9">hadoop 9</a></td></tr>
+  <tr><td>YARN</td><td><em>A resource manager: the ResourceManager (one per cluster) receives job submissions; a NodeManager on each node manages containers that run the tasks.</em></td><td><a href="../materials/2-hadoop.pdf#page=20">hadoop 20–21</a></td></tr>
+  <tr><td>Window trong Spark Streaming</td><td><em>A window operation applies a computation to the RDDs of the last <b>window length</b>, recomputed every <b>slide interval</b>, e.g. reduceByKeyAndWindow(f, 60s, 5s).</em></td><td><a href="../materials/4-streaming.pdf#page=10">streaming 10–11</a></td></tr>
+  <tr><td>Storm: spout, bolt, topology</td><td><em>A spout is a data source, a bolt processes tuples and can emit new ones, a topology is the graph of spouts and bolts; it runs indefinitely. Nimbus ≈ YARN ResourceManager, Supervisor ≈ NodeManager.</em></td><td><a href="../materials/5-storm.pdf#page=3">storm 3–8</a></td></tr>
+</table>
+<p class="note">Phần code của đề có thể chuyển sang Streaming. Slide 16–17 của <a href="../materials/4-streaming.pdf#page=16">4-streaming.pdf</a> có bài <em>"best selling product from the last 10 days"</em>: vẫn là <code>mapToPair</code> + reduce, chỉ thay <code>reduceByKey</code> bằng <code>reduceByKeyAndWindow(..., window, slide)</code> và dùng <code>JavaPairDStream</code>. Đề thi thử ở bài 7 sẽ có một câu dạng này.</p>
+
+<h2>4. Luyện viết từ trí nhớ</h2>
+<p class="muted">Che phần 2 lại rồi tự viết bằng tiếng Anh. Bộ kiểm tra chỉ dò từ khóa, nên đọc lại câu mẫu sau khi kiểm tra.</p>
+
+<div class="exercise write">
+  <div class="label">Bài A · Q4 (2 điểm)</div>
+  <p><em>"In Spark, what is the essential difference between map() and reduceByKey() from the point of view of network communications?"</em></p>
+  <textarea placeholder="map() ..."></textarea>
+  <script type="application/json" class="checks">[
+    {"re": "[Ll]ocal", "msg": "map(): chạy cục bộ (locally) trên từng partition"},
+    {"re": "[Nn]onetwork|[Ww]ithoutnetwork|[Nn]o(data)?(communication|transfer|exchange)", "msg": "map(): không có giao tiếp mạng"},
+    {"re": "[Ss]amekey|[Ss]amenode|[Ss]huffle", "msg": "reduceByKey(): gom các cặp cùng key về cùng một node (shuffle)"},
+    {"re": "[Cc]ombin|[Pp]re-?aggregat|aggregat\\w*locally", "msg": "Ý cộng điểm: gộp cục bộ trước khi gửi (combiner)"}
+  ]</script>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="solution">Xem câu mẫu</button>
+  <ul class="checklist"></ul>
+  <div class="solution">
+<pre>map() is applied locally on each partition, on the node where the partition
+is stored: it needs no network communication. reduceByKey() must bring all the
+pairs with the same key to the same node, so data are exchanged between nodes
+over the network (a shuffle). Spark first combines the values locally in each
+partition (like a Hadoop combiner) to reduce this traffic.</pre>
+  </div>
+</div>
+
+<div class="exercise write">
+  <div class="label">Bài B · Q3 (2 điểm)</div>
+  <p><em>"What do partitions correspond to in the execution of a Spark application?"</em></p>
+  <textarea placeholder="An RDD is ..."></textarea>
+  <script type="application/json" class="checks">[
+    {"re": "[Ss]plit|[Ff]ragment|[Dd]ivided|[Pp]arts", "msg": "RDD bị cắt thành các mảnh"},
+    {"re": "[Nn]odes?|[Mm]achines?", "msg": "các partition nằm trên các node khác nhau"},
+    {"re": "[Pp]arallel", "msg": "các partition được xử lý song song (đơn vị song song)"},
+    {"re": "[Bb]lock", "msg": "với textFile(): một partition ứng với một block HDFS"}
+  ]</script>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="solution">Xem câu mẫu</button>
+  <ul class="checklist"></ul>
+  <div class="solution">
+<pre>An RDD is split into partitions (fragments) distributed over the nodes of the
+cluster. Each partition is processed by a separate task on the node where it is
+located, so an operation on an RDD runs in parallel on all partitions: the
+partition is the unit of parallelism. For an RDD created with textFile() from
+HDFS, each partition corresponds to an HDFS block.</pre>
+  </div>
+</div>
+
+<div class="exercise write">
+  <div class="label">Bài C · Q5 (2 điểm)</div>
+  <p><em>"Explain the fundamental difference between Spark and Spark Streaming."</em></p>
+  <textarea placeholder="Spark processes ..."></textarea>
+  <script type="application/json" class="checks">[
+    {"re": "[Bb]atch|[Ss]tored|[Ss]tatic", "msg": "Spark: batch, dữ liệu đã lưu sẵn và không đổi"},
+    {"re": "[Cc]ontinu|[Rr]eal-?time|[Oo]nthefly", "msg": "Streaming: dữ liệu đến liên tục, xử lý thời gian thực"},
+    {"re": "DStream|[Dd]iscreti[sz]ed|[Ss]equenceofRDD|[Mm]icro-?batch", "msg": "DStream: chuỗi RDD (micro-batch)"},
+    {"re": "[Ii]nterval|[Pp]eriod|[Ee]very\\d*(ms|s|second)", "msg": "mỗi khoảng thời gian (batch interval) thành một RDD"}
+  ]</script>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="solution">Xem câu mẫu</button>
+  <ul class="checklist"></ul>
+  <div class="solution">
+<pre>Spark processes in batch mode a dataset that is already stored (e.g. in HDFS):
+the data do not change, the job reads them, computes the result and terminates.
+Spark Streaming processes data that arrive continuously, in real time: the
+stream is cut into small batches, one per time interval, so a DStream is a
+sequence of RDDs and every operation is applied to each RDD of the stream.
+The application runs indefinitely.</pre>
+  </div>
+</div>
+
+<h2>5. Kiểm tra trí nhớ</h2>
+<p class="muted">Trả lời bằng trí nhớ trước, rồi mới xem lại bài.</p>
+
+<div class="exercise mcq" data-correct="2">
+  <div class="label">Câu 1</div>
+  <p><code>sc.textFile()</code> đọc một file HDFS gồm 8 block (replication 3). RDD thu được có mấy partition?</p>
+  <div class="options">
+    <button>1, vì chỉ có một file</button>
+    <button>3, bằng hệ số replication</button>
+    <button>8, mỗi block một partition</button>
+    <button>24, mỗi bản sao một partition</button>
+  </div>
+  <p class="why">Mỗi partition ứng với một block (slide 10). Bản sao chỉ để dự phòng và để chọn chỗ chạy, không tạo thêm partition.</p>
+</div>
+
+<div class="exercise mcq" data-correct="0">
+  <div class="label">Câu 2</div>
+  <p>Phép nào sau đây gây ra shuffle, tức trao đổi dữ liệu qua mạng?</p>
+  <div class="options">
+    <button><code>reduceByKey</code></button>
+    <button><code>mapToPair</code></button>
+    <button><code>mapValues</code></button>
+    <button><code>filter</code></button>
+  </div>
+  <p class="why">Ba phép còn lại xử lý từng phần tử độc lập trên partition của nó. Chỉ <code>reduceByKey</code> phải gom các value cùng key từ nhiều partition. <code>sortByKey</code> và <code>distinct</code> cũng gây shuffle.</p>
+</div>
+
+<div class="exercise mcq" data-correct="3">
+  <div class="label">Câu 3</div>
+  <p>Hai lý do nào giải thích việc HDFS replicate block?</p>
+  <div class="options">
+    <button>nén block lại và ghi file nhanh hơn</button>
+    <button>cho phép sửa một block trên nhiều node</button>
+    <button>giảm dung lượng đĩa và bỏ qua NameNode</button>
+    <button>chịu được node hỏng và chạy map gần dữ liệu</button>
+  </div>
+  <p class="why">HDFS là <em>write-once-read-many</em>, nên không sửa block. Replication tốn thêm đĩa chứ không giảm. Hai lý do đúng là fault tolerance và data locality.</p>
+</div>
+
+<div class="exercise mcq" data-correct="1">
+  <div class="label">Câu 4</div>
+  <p>Trong Spark Streaming, DStream là gì?</p>
+  <div class="options">
+    <button>một RDD duy nhất lớn dần theo thời gian</button>
+    <button>một chuỗi RDD, mỗi khoảng thời gian một RDD</button>
+    <button>một topology gồm các spout và các bolt</button>
+    <button>một file HDFS được ghi thêm liên tục</button>
+  </div>
+  <p class="why"><em>Discretized stream</em>: luồng dữ liệu bị cắt theo batch interval, mỗi batch là một RDD. Spout và bolt là khái niệm của Storm.</p>
+</div>
+
+<div class="exercise mcq" data-correct="2">
+  <div class="label">Câu 5 · nối Storm với Hadoop</div>
+  <p>Theo slide, thành phần nào của Storm tương ứng với ResourceManager của YARN?</p>
+  <div class="options">
+    <button>Spout</button>
+    <button>Supervisor</button>
+    <button>Nimbus</button>
+    <button>Zookeeper</button>
+  </div>
+  <p class="why">Nimbus nhận và triển khai topology, giống ResourceManager. Supervisor chạy trên mỗi node, giống NodeManager. Zookeeper lo phối hợp giữa hai bên (slide 7 của 5-storm.pdf).</p>
+</div>
+
+<div class="exercise mcq" data-correct="1">
+  <div class="label">Câu 6</div>
+  <p>Câu nào mô tả đúng <em>scalability</em> trong Spark?</p>
+  <div class="options">
+    <button>chương trình tự viết lại để chạy nhanh hơn</button>
+    <button>thêm node thì tăng năng lực lưu trữ và tính toán</button>
+    <button>dữ liệu được nén nên tốn ít bộ nhớ hơn</button>
+    <button>mỗi node giữ ba bản sao của mọi block</button>
+  </div>
+  <p class="why">Đây là nguyên văn slide 6 của 2-hadoop.pdf. Ý "giữ ba bản sao" là replication, phục vụ fault tolerance chứ không phải scalability.</p>
+</div>
+
+<div class="source">
+  <strong>Nguồn chính nên đọc (15 phút)</strong>
+  Phần ghi chú (đoạn văn dưới mỗi slide) của <a href="../materials/2-hadoop.pdf#page=6">2-hadoop.pdf slide 6–10</a> và <a href="../materials/3-spark.pdf#page=9">3-spark.pdf slide 9–13</a>.
+  Câu trả lời mẫu ở trên lấy gần như nguyên văn từ các đoạn này. Vì được mang tài liệu vào phòng thi, nên đánh dấu sẵn các trang đó.
+</div>
+
+<div class="ask">
+  <strong>Còn chỗ nào chưa rõ?</strong>
+  Hỏi lại mình (Claude) trong chat, ví dụ "giải thích lại shuffle bằng ví dụ WordCount" hay "viết lại câu Q1 ngắn hơn".
+  Dán ba câu trả lời của phần 4 vào chat, mình sẽ chấm như người chấm thi.
+</div>
+
+<nav class="next">
+  <span><a href="0005-max-theo-nhom.html">← Bài 5: Max theo từng nhóm</a></span>
+  <span><a href="0007-de-thi-thu.html">Bài 7: Đề thi thử 1h →</a></span>
+</nav>
+
+</main>
+</body>
+</html>

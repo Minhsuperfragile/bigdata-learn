@@ -136,3 +136,12 @@ $RECYCLE.BIN/
 .fuse_hidden*
 .directory
 .Trash-*
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+/graft/
+
+# Local Spark jars for tools/compile-check.sh
+tools/jars/
+
+# Course materials (professor's slides and exams): kept local, not redistributed
+materials/

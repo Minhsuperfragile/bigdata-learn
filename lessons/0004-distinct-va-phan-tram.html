@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>distinct và phần trăm</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/exercises.js" defer></script>
+</head>
+<body>
+<main>
+
+<div class="crumbs"><a href="../reference/spark-rdd-cheatsheet.html">Cheat sheet</a> · <a href="0001-dem-va-tong-theo-key.html">Bài 1</a> · <a href="0002-trung-binh-theo-key.html">Bài 2</a> · <a href="0003-phan-tu-lon-nhat.html">Bài 3</a> · Bài 4 / 7 · Spark RDD</div>
+<h1>distinct() và phần trăm</h1>
+<p class="subtitle">Đếm số thứ <em>khác nhau</em>, và chia cho tổng.</p>
+
+<div class="goal">
+  <strong>Sau bài này</strong>
+  Bạn viết được câu 3 của <a href="../materials/exam-2020.pdf">đề 2020</a> (4 điểm), cũng là Store Q3:
+  <em>"Provide the Spark code which computes for each product the number of stores where the product is sold. Hint: any RDD provides the distinct() method which removes duplicates."</em>
+  Bạn cũng làm được Web log Q2: <em>"compute the percentage of accesses for each page"</em>.
+</div>
+
+<div class="exercise fill">
+  <div class="label">Khởi động · ôn bài 3 (đừng mở lại bài 3)</div>
+  <p><code>counts</code> = (pageId, số lượt). In ra trang được truy cập nhiều nhất:</p>
+<pre>List&lt;Tuple2&lt;Integer, String&gt;&gt; top = counts
+    .mapToPair(t -&gt; new Tuple2&lt;Integer, String&gt;(t.<input data-accept="_2(\(\))?" data-show="_2">, t.<input data-accept="_1(\(\))?" data-show="_1">))
+    .<input data-accept="sortByKey\(false\)" data-show="sortByKey(false)">
+    .<input data-accept="take\(1\)" data-show="take(1)">;
+System.out.println(top.get(<input data-accept="0" data-show="0">).<input data-accept="_2(\(\))?" data-show="_2">);</pre>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="reveal">Xem đáp án</button>
+  <span class="score"></span>
+</div>
+
+<h2>1. "Bao nhiêu X khác nhau cho mỗi Y": dùng distinct</h2>
+
+<p>Một sản phẩm có thể được bán nhiều lần ở cùng một cửa hàng. Nếu đếm thẳng theo productid như bài 1, bạn sẽ ra <em>số giao dịch</em>, không phải <em>số cửa hàng</em>.
+Cách giải: bỏ trùng trước rồi mới đếm. <code>distinct()</code> trả về RDD mới trong đó mỗi phần tử chỉ còn xuất hiện một lần
+<a class="cite" href="../materials/3-spark.pdf#page=16">[slide 16]</a>. Với <code>JavaPairRDD</code>, hai phần tử chỉ bị coi là trùng khi giống nhau <strong>cả key lẫn value</strong>.</p>
+
+<pre><span class="c">// 1. cặp (cái cần đếm cho mỗi, cái cần đếm số khác nhau) = (productid, storeid)</span>
+JavaPairRDD&lt;String, String&gt; ps = data.mapToPair(l -&gt;
+    new Tuple2&lt;String, String&gt;(<span class="k">l.split(" ")[1]</span>, <span class="v">l.split(" ")[0]</span>));
+<span class="c">// 2. mỗi cặp (sản phẩm, cửa hàng) chỉ giữ một lần</span>
+JavaPairRDD&lt;String, String&gt; uniq = ps.distinct();
+<span class="c">// 3. từ đây là bài 1: (productid, 1) rồi cộng</span>
+JavaPairRDD&lt;String, Integer&gt; ones = uniq.mapToPair(t -&gt; new Tuple2&lt;String, Integer&gt;(t._1, 1));
+JavaPairRDD&lt;String, Integer&gt; nbStores = ones.reduceByKey((a, b) -&gt; a + b);</pre>
+
+<div class="flow">
+  <div class="stage"><b>ps</b> <span class="op">mapToPair</span><br>(p1, s1)<br>(p1, s1)<br>(p1, s2)<br>(p2, s1)</div>
+  <div class="stage"><b>uniq</b> <span class="op">distinct</span><br>(p1, s1)<br>(p1, s2)<br>(p2, s1)</div>
+  <div class="stage"><b>ones</b> <span class="op">mapToPair</span><br>(p1, 1)<br>(p1, 1)<br>(p2, 1)</div>
+  <div class="stage"><b>nbStores</b> <span class="op">reduceByKey</span><br>(p1, 2)<br>(p2, 1)</div>
+</div>
+
+<p>Bước 3 cũng có thể viết <code>uniq.mapValues(s -&gt; 1)</code>, vì chỉ đổi value còn giữ key. Một cách khác nữa là <code>uniq.countByKey()</code>:
+đó là action, trả về <code>Map&lt;String, Long&gt;</code> ở driver <a class="cite" href="../materials/3-spark.pdf#page=21">[slide 21]</a>.
+Mọi cách trên đều đã được biên dịch thử.</p>
+
+<h2>2. Phần trăm: count() rồi chia</h2>
+
+<p>Web log Q2: <em>"Then, add the code which computes the percentage of accesses for each page (with respect to the total number of accesses)."</em>
+Tổng số lượt truy cập chính là số dòng của file, lấy bằng action <code>count()</code>. Kết quả là một <code>long</code> bình thường ở driver:</p>
+
+<pre>long total = data.count();                                          <span class="c">// ACTION → long</span>
+JavaPairRDD&lt;String, Double&gt; pct = counts.mapValues(c -&gt; 100.0 * c / total);</pre>
+
+<ol>
+  <li><strong>Viết <code>100.0 * c / total</code></strong>, với <code>100.0</code> đứng đầu. Viết <code>c / total * 100</code> thì phép chia nguyên chạy trước: 3 / 10 = 0, rồi 0 × 100 = 0.</li>
+  <li><strong>Dùng <code>total</code> bên trong lambda là hợp lệ</strong>, vì bạn chỉ <em>đọc</em> nó. Biến của driver được serialize và gửi một bản sao tới các máy
+      <a class="cite" href="../materials/3-spark.pdf#page=13">[slide 13]</a>. Điều slide 13 cấm là <em>sửa</em> biến driver trong lambda (<code>counter += x</code>).</li>
+  <li>Tìm trang có phần trăm cao nhất (Web log Q3): dùng mẫu bài 3, nhưng key sau khi swap là <code>Double</code>, nên kiểu phải là <code>Tuple2&lt;Double, String&gt;</code>.</li>
+</ol>
+
+<h2>3. Luyện tập</h2>
+
+<div class="exercise fill">
+  <div class="label">Bài A · Chạy code trong đầu</div>
+  <p>Dòng dạng <code>storeid productid number totalprice</code>:</p>
+<pre>s1 p1 2 10
+s1 p1 1 5
+s2 p1 4 20
+s1 p2 1 7
+s3 p2 2 14
+s3 p2 1 7</pre>
+  <p>Số phần tử của <code>ps</code>: <input data-accept="6" data-show="6"> · của <code>uniq</code>: <input data-accept="4" data-show="4"></p>
+  <p><code>nbStores</code>: (p1, <input data-accept="2" data-show="2">) · (p2, <input data-accept="2" data-show="2">)</p>
+  <p>Nếu quên <code>distinct()</code> thì p2 → <input data-accept="3" data-show="3"> (con số này là số giao dịch, không phải số cửa hàng)</p>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="reveal">Xem đáp án</button>
+  <span class="score"></span>
+</div>
+
+<div class="exercise fill">
+  <div class="label">Bài B · Điền vào chỗ trống: đề 2020 Q3</div>
+<pre>JavaPairRDD&lt;String, String&gt; ps = data.mapToPair(l -&gt;
+    new Tuple2&lt;String, String&gt;(l.split(" ")[<input data-accept="1" data-show="1">], l.split(" ")[<input data-accept="0" data-show="0">]));
+JavaPairRDD&lt;String, Integer&gt; nbStores = ps.<input data-accept="distinct\(\)" data-show="distinct()">
+    .mapToPair(t -&gt; new Tuple2&lt;String, Integer&gt;(t.<input data-accept="_1(\(\))?" data-show="_1">, <input data-accept="1" data-show="1">))
+    .reduceByKey((a, b) -&gt; <input data-accept="a\+b|b\+a" data-show="a + b">);</pre>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="reveal">Xem đáp án</button>
+  <span class="score"></span>
+</div>
+
+<div class="exercise write">
+  <div class="label">Bài C · Viết từ đầu: Web log Q1 + Q2 + Q3</div>
+  <p>Dòng log dạng <code>pageId clientIP</code>. <em>"Compute the number of accesses for each page, then the percentage of accesses for each page,
+  then print the pageId with the highest percentage."</em> Bài này gộp bài 1, bài 3 và bài 4. Che các mục ở trên lại trước khi viết.</p>
+  <textarea placeholder="JavaRDD<String> data = sc.textFile(inputFile);&#10;..."></textarea>
+  <script type="application/json" class="checks">[
+    {"re": "Tuple2(<String,Integer>|<>)?\\(\\w+\\.split\\(\"[ ,]?\"\\)\\[0\\],1\\)", "msg": "Đếm: (pageId, 1), pageId là cột 0"},
+    {"re": "reduceByKey\\(\\(?(\\w+),(\\w+)\\)?->(\\1\\+\\2|\\2\\+\\1)\\)|reduceByKey\\(Integer::sum\\)", "msg": "reduceByKey((a, b) -> a + b)"},
+    {"re": "long\\w+=\\w+\\.count\\(\\)", "msg": "Tổng: long total = data.count();"},
+    {"re": "mapValues\\(\\(?(\\w+)\\)?->(100\\.0\\*\\1/\\w+|\\1\\*100\\.0/\\w+|\\(double\\)\\1\\*100/\\w+|100\\.0\\*\\1/\\(double\\)\\w+)\\)|Tuple2(<String,Double>|<>)?\\((\\w+)\\._1(\\(\\))?,100\\.0\\*\\4\\._2(\\(\\))?/\\w+\\)", "msg": "Phần trăm: mapValues(c -> 100.0 * c / total), số thực đứng trước phép chia"},
+    {"re": "Tuple2(<Double,String>|<>)?\\((\\w+)\\._2(\\(\\))?,\\2\\._1(\\(\\))?\\)", "msg": "Swap sang (phần trăm, pageId): new Tuple2<Double, String>(t._2, t._1)"},
+    {"re": "sortByKey\\(false\\)", "msg": "sortByKey(false)"},
+    {"re": "take\\(1\\)|first\\(\\)", "msg": "Action: take(1) hoặc first()"},
+    {"re": "System\\.out\\.println", "msg": "In ra pageId"}
+  ]</script>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="solution">Xem lời giải</button>
+  <ul class="checklist"></ul>
+  <div class="solution">
+<pre>JavaPairRDD&lt;String, Integer&gt; counts = data.mapToPair(l -&gt;
+        new Tuple2&lt;String, Integer&gt;(l.split(" ")[0], 1))
+    .reduceByKey((a, b) -&gt; a + b);
+
+long total = data.count();
+JavaPairRDD&lt;String, Double&gt; pct = counts.mapValues(c -&gt; 100.0 * c / total);
+
+List&lt;Tuple2&lt;Double, String&gt;&gt; top = pct
+    .mapToPair(t -&gt; new Tuple2&lt;Double, String&gt;(t._2, t._1))
+    .sortByKey(false)
+    .take(1);
+System.out.println("Page with highest percentage: " + top.get(0)._2);</pre>
+  <p class="muted">Lời giải đã được biên dịch với Spark 3.5.3. Dán bài của bạn vào chat để mình chấm bằng trình biên dịch.</p>
+  </div>
+</div>
+
+<h2>4. Kiểm tra trí nhớ</h2>
+<p class="muted">Trả lời bằng trí nhớ trước, rồi mới xem lại bài.</p>
+
+<div class="exercise mcq" data-correct="3">
+  <div class="label">Câu 1</div>
+  <p>Vì sao phải gọi <code>distinct()</code> trước khi đếm số cửa hàng của mỗi sản phẩm?</p>
+  <div class="options">
+    <button>để reduceByKey chạy nhanh hơn trên cả cluster</button>
+    <button>vì reduceByKey không nhận được các key trùng</button>
+    <button>để sắp xếp các cửa hàng theo thứ tự</button>
+    <button>để mỗi cặp chỉ được đếm đúng một lần</button>
+  </div>
+  <p class="why">Không có <code>distinct()</code> thì mỗi giao dịch đều được đếm, nên bạn ra số giao dịch chứ không phải số cửa hàng.</p>
+</div>
+
+<div class="exercise mcq" data-correct="1">
+  <div class="label">Câu 2</div>
+  <p><code>(p1, s1), (p1, s1), (p1, s2), (p2, s2)</code> sau <code>distinct()</code> còn bao nhiêu phần tử?</p>
+  <div class="options">
+    <button>2</button>
+    <button>3</button>
+    <button>4</button>
+    <button>1</button>
+  </div>
+  <p class="why">Chỉ hai cặp <code>(p1, s1)</code> trùng nhau hoàn toàn. Còn <code>(p1, s2)</code> và <code>(p2, s2)</code> khác key hoặc khác value nên được giữ lại.</p>
+</div>
+
+<div class="exercise mcq" data-correct="0">
+  <div class="label">Câu 3</div>
+  <p>Biểu thức nào cho phần trăm đúng, với <code>c</code> là <code>Integer</code> và <code>total</code> là <code>long</code>?</p>
+  <div class="options">
+    <button><code>100.0 * c / total</code></button>
+    <button><code>c / total * 100</code></button>
+    <button><code>100 * (c / total)</code></button>
+    <button><code>c / 100.0 * total</code></button>
+  </div>
+  <p class="why">Phép nhân với <code>100.0</code> chạy trước, nên phép chia là chia số thực. Hai lựa chọn tiếp theo chia nguyên trước nên ra 0. Lựa chọn cuối sai công thức.</p>
+</div>
+
+<div class="exercise mcq" data-correct="2">
+  <div class="label">Câu 4 · áp dụng sang bài khác</div>
+  <p><em>"For each client, compute the number of distinct pages it visited."</em> Trước <code>distinct()</code>, nên tạo cặp nào?</p>
+  <div class="options">
+    <button>(pageId, clientIP)</button>
+    <button>(clientIP, 1)</button>
+    <button>(clientIP, pageId)</button>
+    <button>(pageId, 1)</button>
+  </div>
+  <p class="why">Key là thứ đứng sau "for each" (client). Value là thứ cần đếm số khác nhau (page). Sau đó làm như mục 1: distinct → (clientIP, 1) → reduceByKey.</p>
+</div>
+
+<div class="exercise mcq" data-correct="2">
+  <div class="label">Câu 5</div>
+  <p>Trong <code>counts.mapValues(c -&gt; 100.0 * c / total)</code>, dùng biến <code>total</code> của driver như vậy có ổn không?</p>
+  <div class="options">
+    <button>không, phải đổi total sang dạng accumulator</button>
+    <button>không, lambda không đọc được biến ngoài</button>
+    <button>ổn, total chỉ được đọc bản sao</button>
+    <button>ổn, mọi máy cùng sửa một total</button>
+  </div>
+  <p class="why">Đọc thì ổn, vì mỗi máy nhận một bản sao của <code>total</code>. Còn <em>sửa</em> biến driver trong lambda thì sai (slide 13). Muốn cộng dồn từ nhiều máy thì phải dùng accumulator.</p>
+</div>
+
+<div class="source">
+  <strong>Nguồn chính nên đọc (8 phút)</strong>
+  Trong <a href="../materials/3-spark.pdf#page=13">3-spark.pdf</a> của giảng viên: slide 13 (vì sao không được sửa biến driver), slide 16 (<code>distinct</code>), slide 20–21 (<code>count</code>, <code>countByKey</code>).
+  Tài liệu chính thức: <a href="https://spark.apache.org/docs/latest/rdd-programming-guide.html#understanding-closures">Spark guide: Understanding closures</a>.
+</div>
+
+<div class="ask">
+  <strong>Còn chỗ nào chưa rõ?</strong>
+  Hỏi lại mình (Claude) trong chat, ví dụ "distinct so sánh hai Tuple2 thế nào?" hay "khi nào dùng countByKey?".
+  Dán bài C (của bài 2, 3, 4) vào chat, mình sẽ chấm bằng trình biên dịch Spark thật.
+</div>
+
+<nav class="next">
+  <span><a href="0003-phan-tu-lon-nhat.html">← Bài 3: Phần tử lớn nhất</a></span>
+  <span><a href="0005-max-theo-nhom.html">Bài 5: Max theo từng nhóm →</a></span>
+</nav>
+
+</main>
+</body>
+</html>

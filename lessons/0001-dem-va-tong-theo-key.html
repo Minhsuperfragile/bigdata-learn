@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Đếm và tổng theo key</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/exercises.js" defer></script>
+</head>
+<body>
+<main>
+
+<div class="crumbs"><a href="../reference/spark-rdd-cheatsheet.html">Cheat sheet</a> · Bài 1 / 7 · Spark RDD</div>
+<h1>Đếm và tổng theo key</h1>
+<p class="subtitle">Một mẫu code duy nhất, dùng lại trong gần như mọi câu code của đề thi.</p>
+
+<div class="goal">
+  <strong>Sau bài này</strong>
+  Bạn tự viết được, trên giấy và không nhìn tài liệu, câu 1 phần Problem của
+  <a href="../materials/exam-2020.pdf">đề 2020</a> (2 điểm): <em>"Provide the Spark code which computes for each product the total number of sales."</em>.
+</div>
+
+<h2>1. Bạn đang cầm cái gì trong tay</h2>
+
+<p>Mọi đề đều bắt đầu bằng cùng một dòng:</p>
+<pre>JavaRDD&lt;String&gt; data = sc.textFile(inputFile);</pre>
+
+<p>Hãy hình dung <code>data</code> là <strong>một danh sách rất dài các dòng</strong> của file, kiểu <code>String</code>.
+Danh sách này bị cắt thành nhiều mảnh (<em>partitions</em>) nằm trên nhiều máy, để Spark xử lý song song
+<a class="cite" href="../materials/3-spark.pdf#page=10">[slide 9–10]</a>. Khi viết code, bạn không cần nghĩ tới các máy:
+bạn chỉ viết phép biến đổi cho <em>một</em> dòng, Spark tự áp dụng cho tất cả.</p>
+
+<h2>2. Công thức 3 bước</h2>
+
+<p>Gần như mọi câu hỏi <em>"compute … for each X"</em> đều giải bằng ba quyết định:</p>
+
+<table>
+  <tr><th>Bước</th><th>Tự hỏi</th><th>Trong code</th></tr>
+  <tr><td>1. <span class="k">Key</span></td><td>"For each <b>X</b>": X là gì? Nó nằm ở cột số mấy?</td><td><code>l.split(" ")[i]</code></td></tr>
+  <tr><td>2. <span class="v">Value</span></td><td>Mỗi dòng góp vào kết quả bao nhiêu?<br><small>Đếm số dòng → <code>1</code>. Cộng một cột → giá trị cột đó.</small></td><td><code>1</code> hoặc <code>Integer.parseInt(l.split(" ")[j])</code></td></tr>
+  <tr><td>3. Gộp</td><td>Các value cùng key gộp lại thế nào?</td><td><code>reduceByKey((a, b) -&gt; a + b)</code></td></tr>
+</table>
+
+<p>Bước 1–2 dùng <code>mapToPair</code>: biến <em>mỗi dòng</em> thành <em>một cặp</em> <code>Tuple2(key, value)</code>,
+cho ra một <code>JavaPairRDD&lt;K, V&gt;</code>. Bước 3 dùng <code>reduceByKey</code>: gom các cặp có cùng key và cộng các value lại
+<a class="cite" href="../materials/3-spark.pdf#page=14">[slide 14]</a>.</p>
+
+<h3>Ví dụ mẫu — Web log, câu 1</h3>
+<p>File log có dạng <code>pageId clientIP</code>. Đề hỏi: <em>số lượt truy cập của mỗi trang</em>
+<a class="cite" href="../materials/exercises.pdf">[exercises.pdf]</a>.
+Key = <span class="k">pageId</span> (cột 0). Mỗi dòng là một lượt truy cập, nên value = <span class="v">1</span>.</p>
+
+<pre><span class="c">// dòng "p1 10.0.0.1"  →  cặp ("p1", 1)</span>
+JavaPairRDD&lt;String, Integer&gt; pairs =
+    data.mapToPair(l -&gt; new Tuple2&lt;String, Integer&gt;(<span class="k">l.split(" ")[0]</span>, <span class="v">1</span>));
+
+<span class="c">// gom theo key: ("p1", 1), ("p1", 1), ("p1", 1)  →  ("p1", 3)</span>
+JavaPairRDD&lt;String, Integer&gt; counts = pairs.reduceByKey((a, b) -&gt; a + b);</pre>
+
+<div class="flow">
+  <div class="stage"><b>data</b>p1 10.0.0.1<br>p2 10.0.0.2<br>p1 10.0.0.3<br>p1 10.0.0.2</div>
+  <div class="stage"><b>pairs</b> <span class="op">mapToPair</span><br>(p1, 1)<br>(p2, 1)<br>(p1, 1)<br>(p1, 1)</div>
+  <div class="stage"><b>counts</b> <span class="op">reduceByKey</span><br>(p1, 3)<br>(p2, 1)</div>
+</div>
+
+<p>Đây chính là WordCount của giảng viên, chỉ khác cách chọn key
+<a class="cite" href="../materials/3-spark.pdf#page=15">[slide 15]</a>.</p>
+
+<h3>Bốn chi tiết hay mất điểm</h3>
+<ol>
+  <li><code>split(" ")</code> trả về <strong>mảng <code>String</code></strong>, đánh số <strong>từ 0</strong>. Muốn cộng một cột thì phải đổi sang số: <code>Integer.parseInt(l.split(" ")[2])</code>.</li>
+  <li>Kiểu trong <code>JavaPairRDD&lt;String, Integer&gt;</code> phải khớp với <code>new Tuple2&lt;String, Integer&gt;(…)</code>.</li>
+  <li>Trong <code>reduceByKey((a, b) -&gt; a + b)</code>, <code>a</code> và <code>b</code> là <strong>hai value của cùng một key</strong>, không phải key. Hàm phải giao hoán và kết hợp, vì Spark cộng theo thứ tự tùy ý <a class="cite" href="../materials/3-spark.pdf#page=12">[slide 12]</a>.</li>
+  <li>Dùng <code>mapToPair</code>, không dùng <code>map</code>. <code>map</code> trả về <code>JavaRDD&lt;Tuple2&lt;…&gt;&gt;</code>, kiểu này không có <code>reduceByKey</code> <a class="cite" href="../materials/3-spark.pdf#page=35">[slide 35]</a>.</li>
+</ol>
+
+<p class="note"><b>Thêm 2 điểm lý thuyết.</b> Đề 2020 hỏi: <em>"In Spark, what is the main difference between map() and reduceByKey() regarding network communications?"</em>
+<code>map</code> xử lý từng phần tử ngay trên partition chứa nó, nên không gửi gì qua mạng. <code>reduceByKey</code> phải đưa mọi value cùng key về một chỗ,
+nên dữ liệu được phân phối lại giữa các máy qua mạng (<em>shuffle</em>). Tài liệu chính thức gọi shuffle là thao tác tốn kém vì có I/O đĩa, serialization và I/O mạng
+<a class="cite" href="https://spark.apache.org/docs/latest/rdd-programming-guide.html#shuffle-operations">[Spark guide]</a>.</p>
+
+<h2>3. Luyện tập</h2>
+
+<div class="exercise fill">
+  <div class="label">Bài A · Chạy code trong đầu</div>
+  <p>Với 5 dòng log dưới đây và đoạn code mẫu ở trên, hãy điền kết quả.</p>
+<pre>p1 10.0.0.1
+p2 10.0.0.2
+p1 10.0.0.3
+p3 10.0.0.1
+p1 10.0.0.2</pre>
+  <p>Dòng thứ 2 sau <code>mapToPair</code>: <input data-accept='\("?p2"?,1\)' data-show="(p2, 1)" placeholder="(?, ?)"></p>
+  <p>Kết quả <code>counts</code>:
+    (p1, <input data-accept="3" data-show="3">)
+    (p2, <input data-accept="1" data-show="1">)
+    (p3, <input data-accept="1" data-show="1">)</p>
+  <p>Số phần tử của <code>counts</code>: <input data-accept="3" data-show="3"></p>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="reveal">Xem đáp án</button>
+  <span class="score"></span>
+</div>
+
+<div class="exercise fill">
+  <div class="label">Bài B · Điền vào chỗ trống — đề 2020, câu 1</div>
+  <p>Dòng có dạng <code>storeid productid number totalprice</code>. Tính <em>cho mỗi sản phẩm, tổng số sản phẩm đã bán</em>.</p>
+<pre>JavaPairRDD&lt;String, Integer&gt; sold = data.mapToPair(l -&gt;
+    new Tuple2&lt;String, Integer&gt;(
+        l.split(" ")[<input data-accept="1" data-show="1">],
+        <input data-accept="Integer\.parseInt|Integer\.valueOf" data-show="Integer.parseInt">(l.split(" ")[<input data-accept="2" data-show="2">])));
+
+JavaPairRDD&lt;String, Integer&gt; total = sold.<input data-accept="reduceByKey" data-show="reduceByKey">((a, b) -&gt; <input data-accept="a\+b|b\+a" data-show="a + b">);</pre>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="reveal">Xem đáp án</button>
+  <span class="score"></span>
+</div>
+
+<div class="exercise write">
+  <div class="label">Bài C · Viết từ đầu, như trong phòng thi</div>
+  <p>Cùng file bán hàng. <em>"Compute for each store the total revenue."</em>, tức tổng <code>totalprice</code> của mỗi cửa hàng.
+  Che phần trên lại và viết từ dòng <code>JavaRDD&lt;String&gt; data</code> trở đi.</p>
+  <textarea placeholder="JavaRDD<String> data = sc.textFile(inputFile);&#10;..."></textarea>
+  <script type="application/json" class="checks">[
+    {"re": "mapToPair", "msg": "Dùng mapToPair để biến mỗi dòng thành một cặp"},
+    {"re": "newTuple2(<String,Integer>|<>)?\\(", "msg": "Tạo cặp bằng new Tuple2<String, Integer>(…)"},
+    {"re": "split\\(\"[ ,]?\"\\)\\[0\\],", "msg": "Key = storeid, tức cột 0: l.split(\" \")[0]"},
+    {"re": "Integer\\.(parseInt|valueOf)\\(\\w+\\.split\\(\"[ ,]?\"\\)\\[3\\]\\)", "msg": "Value = totalprice (cột 3), đổi sang số bằng Integer.parseInt"},
+    {"re": "reduceByKey\\(\\(?(\\w+),(\\w+)\\)?->(\\1\\+\\2|\\2\\+\\1)\\)|reduceByKey\\(Integer::sum\\)", "msg": "Gộp bằng reduceByKey((a, b) -> a + b)"},
+    {"re": "JavaPairRDD<String,Integer>", "msg": "Khai báo kiểu JavaPairRDD<String, Integer>"}
+  ]</script>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="solution">Xem lời giải</button>
+  <ul class="checklist"></ul>
+  <div class="solution">
+<pre>JavaRDD&lt;String&gt; data = sc.textFile(inputFile);
+
+JavaPairRDD&lt;String, Integer&gt; ca = data.mapToPair(l -&gt;
+    new Tuple2&lt;String, Integer&gt;(<span class="k">l.split(" ")[0]</span>, <span class="v">Integer.parseInt(l.split(" ")[3])</span>));
+
+JavaPairRDD&lt;String, Integer&gt; total = ca.reduceByKey((a, b) -&gt; a + b);</pre>
+  <p class="muted">Chỉ đổi hai chỗ so với bài B: cột của key (0 thay vì 1) và cột của value (3 thay vì 2). Cả bài chỉ có vậy.</p>
+  </div>
+</div>
+
+<h2>4. Kiểm tra trí nhớ</h2>
+<p class="muted">Trả lời bằng trí nhớ trước, đừng kéo lên xem lại. Phải tự nhớ ra thì mới nhớ lâu.</p>
+
+<div class="exercise mcq" data-correct="2">
+  <div class="label">Câu 1</div>
+  <p>Trong <code>reduceByKey((a, b) -&gt; a + b)</code>, <code>a</code> và <code>b</code> là gì?</p>
+  <div class="options">
+    <button>hai key khác nhau trong RDD</button>
+    <button>một key và value tương ứng</button>
+    <button>hai value thuộc cùng một key</button>
+    <button>hai dòng liền nhau của file</button>
+  </div>
+  <p class="why">Spark đã gom theo key rồi. Hàm của bạn chỉ nhận hai value của cùng một key và trả về một value.</p>
+</div>
+
+<div class="exercise mcq" data-correct="0">
+  <div class="label">Câu 2</div>
+  <p>Đề: <em>"For each product, the total number of products sold."</em>. Chọn key và value.</p>
+  <div class="options">
+    <button>key = productid, value = number</button>
+    <button>key = productid, value = 1</button>
+    <button>key = storeid, value = number</button>
+    <button>key = number, value = productid</button>
+  </div>
+  <p class="why">"For each product" → key = productid. Cần tổng <em>số sản phẩm</em>, không phải số giao dịch, nên value = cột number. Value = 1 sẽ chỉ đếm số dòng.</p>
+</div>
+
+<div class="exercise mcq" data-correct="3">
+  <div class="label">Câu 3</div>
+  <p>Vì sao phải viết <code>Integer.parseInt(l.split(" ")[2])</code>?</p>
+  <div class="options">
+    <button>để Spark chia đều các partition hơn</button>
+    <button>vì reduceByKey chỉ nhận key là số</button>
+    <button>để Tuple2 biết thứ tự hai phần</button>
+    <button>vì split trả về mảng các String</button>
+  </div>
+  <p class="why"><code>"14" + "3"</code> là <code>"143"</code>. Muốn cộng số thì value phải là <code>Integer</code>.</p>
+</div>
+
+<div class="exercise mcq" data-correct="1">
+  <div class="label">Câu 4</div>
+  <p><code>data.mapToPair(…)</code> trả về kiểu gì?</p>
+  <div class="options">
+    <button>Map&lt;K, V&gt;</button>
+    <button>JavaPairRDD&lt;K, V&gt;</button>
+    <button>Tuple2&lt;K, V&gt;</button>
+    <button>JavaRDD&lt;Tuple2&lt;K, V&gt;&gt;</button>
+  </div>
+  <p class="why"><code>JavaPairRDD</code> là RDD của các cặp, có <code>reduceByKey</code>. <code>JavaRDD&lt;Tuple2&gt;</code> là thứ <code>map</code> trả về, và nó không có <code>reduceByKey</code>.</p>
+</div>
+
+<div class="exercise mcq" data-correct="0">
+  <div class="label">Câu 5 · lý thuyết đề 2020</div>
+  <p>Khác biệt giữa <code>map()</code> và <code>reduceByKey()</code> về giao tiếp mạng?</p>
+  <div class="options">
+    <button>map chạy cục bộ, reduceByKey gom qua mạng</button>
+    <button>map gom qua mạng, reduceByKey chạy cục bộ</button>
+    <button>cả hai đều chạy cục bộ trên partition</button>
+    <button>cả hai đều gửi dữ liệu qua mạng</button>
+  </div>
+  <p class="why">Câu trả lời để ghi vào bài thi: "map() is executed locally on each partition, with no network communication. reduceByKey() must group all values with the same key, so it causes a <em>shuffle</em>: data is exchanged over the network between nodes."</p>
+</div>
+
+<div class="source">
+  <strong>Nguồn chính nên đọc (10 phút)</strong>
+  Slide 14–15 trong <a href="../materials/3-spark.pdf#page=14">3-spark.pdf</a> của giảng viên. Đọc kỹ phần ghi chú dưới mỗi slide: giảng viên chấm theo đúng cách viết đó.
+  Muốn đọc thêm thì xem mục <a href="https://spark.apache.org/docs/latest/rdd-programming-guide.html#working-with-key-value-pairs">Working with Key-Value Pairs</a> trong tài liệu chính thức.
+</div>
+
+<div class="ask">
+  <strong>Còn chỗ nào chưa rõ?</strong>
+  Hỏi lại mình (Claude) ngay trong chat. Ví dụ: "lambda <code>l -&gt; …</code> là gì?", "Tuple2 khác Map thế nào?", hay "chấm giúp bài C của mình". Dán code của bạn vào, mình sẽ chấm như giám khảo.
+</div>
+
+<nav class="next">
+  <span><a href="../reference/spark-rdd-cheatsheet.html">← Cheat sheet</a></span>
+  <span><a href="0002-trung-binh-theo-key.html">Bài 2: Trung bình theo key →</a></span>
+</nav>
+
+</main>
+</body>
+</html>

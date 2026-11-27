@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phần tử lớn nhất</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/exercises.js" defer></script>
+</head>
+<body>
+<main>
+
+<div class="crumbs"><a href="../reference/spark-rdd-cheatsheet.html">Cheat sheet</a> · <a href="0001-dem-va-tong-theo-key.html">Bài 1</a> · <a href="0002-trung-binh-theo-key.html">Bài 2</a> · Bài 3 / 7 · Spark RDD</div>
+<h1>Phần tử lớn nhất</h1>
+<p class="subtitle">Đảo cặp, sắp xếp giảm dần, lấy phần tử đầu tiên, in ra.</p>
+
+<div class="goal">
+  <strong>Sau bài này</strong>
+  Bạn viết được câu 4 điểm của <a href="../materials/exam-2020.pdf">đề 2020</a> và Store Q2 trong <a href="../materials/exercises.pdf">exercises.pdf</a>:
+  <em>"Extend the previous code to print the productid of the best-selling product (less than 5 lines). Hint: you can use the methods sortByKey() and take(n)."</em>
+</div>
+
+<div class="exercise fill">
+  <div class="label">Khởi động · ôn bài 2 (đừng mở lại bài 2)</div>
+  <p><code>tot</code> là <code>JavaPairRDD&lt;String, Tuple2&lt;Integer, Integer&gt;&gt;</code> chứa (discipline, (tổng điểm, số điểm)). Tính điểm trung bình:</p>
+<pre>JavaPairRDD&lt;String, Double&gt; avg = tot.<input data-accept="mapValues" data-show="mapValues">(t -&gt; (double) t.<input data-accept="_1(\(\))?" data-show="_1"> / t.<input data-accept="_2(\(\))?" data-show="_2">);</pre>
+  <p>Vì sao không chia luôn trong <code>reduceByKey</code>? Vì hàm "trung bình hai số" không có tính <input data-accept=".*([kK]ết[hH]ợp|[kK]et[hH]op|[aA]ssociativ).*" data-show="kết hợp" size="12">.</p>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="reveal">Xem đáp án</button>
+  <span class="score"></span>
+</div>
+
+<h2>1. Muốn in ra thì phải có action</h2>
+
+<p>Ở bài 1 và bài 2, mọi thao tác bạn dùng (<code>mapToPair</code>, <code>reduceByKey</code>, <code>mapValues</code>) đều là <strong>transformation</strong>:
+chúng trả về một RDD mới, và Spark <em>chưa tính gì cả</em>, chỉ ghi nhớ việc cần làm. Muốn có một kết quả cụ thể trong chương trình (<em>driver</em>)
+để <code>System.out.println</code>, bạn cần một <strong>action</strong>. Chỉ khi gặp action, Spark mới thực sự chạy
+<a class="cite" href="../materials/3-spark.pdf#page=11">[slide 11]</a>.</p>
+
+<table>
+  <tr><th>Action</th><th>Trả về (ở driver)</th></tr>
+  <tr><td><code>take(n)</code></td><td><code>List&lt;T&gt;</code> chứa n phần tử đầu tiên</td></tr>
+  <tr><td><code>first()</code></td><td>phần tử đầu tiên, kiểu <code>T</code> (giống <code>take(1).get(0)</code>)</td></tr>
+  <tr><td><code>count()</code></td><td><code>long</code>, số phần tử</td></tr>
+  <tr><td><code>collect()</code></td><td><code>List&lt;T&gt;</code> chứa tất cả. Chỉ dùng khi RDD nhỏ</td></tr>
+</table>
+<p class="muted">Nguồn: bảng Actions ở <a href="../materials/3-spark.pdf#page=20">slide 20</a>.</p>
+
+<h2>2. Mẫu "lớn nhất": swap → sortByKey(false) → take(1)</h2>
+
+<p><code>sortByKey</code> sắp xếp theo <strong>key</strong>
+<a class="cite" href="../materials/3-spark.pdf#page=18">[slide 18]</a>. Sau bài 1, con số cần so sánh lại nằm ở <strong>value</strong>: <code>(productid, total)</code>.
+Vì vậy phải <strong>đảo cặp</strong> thành <code>(total, productid)</code> trước, rồi mới sắp xếp.</p>
+
+<pre><span class="c">// từ bài 1: total = (productid, tổng số đã bán)</span>
+JavaPairRDD&lt;Integer, String&gt; swapped =
+    total.mapToPair(t -&gt; new Tuple2&lt;Integer, String&gt;(<span class="k">t._2</span>, <span class="v">t._1</span>));   <span class="c">// (tổng, productid)</span>
+JavaPairRDD&lt;Integer, String&gt; sorted = swapped.sortByKey(false);         <span class="c">// false = giảm dần</span>
+List&lt;Tuple2&lt;Integer, String&gt;&gt; top = sorted.take(1);                     <span class="c">// ACTION</span>
+System.out.println("Best-selling product: " + top.get(0)._2);</pre>
+
+<div class="flow">
+  <div class="stage"><b>total</b>(p1, 30)<br>(p2, 75)<br>(p3, 12)</div>
+  <div class="stage"><b>swapped</b> <span class="op">mapToPair</span><br>(30, p1)<br>(75, p2)<br>(12, p3)</div>
+  <div class="stage"><b>sorted</b> <span class="op">sortByKey(false)</span><br>(75, p2)<br>(30, p1)<br>(12, p3)</div>
+  <div class="stage"><b>top</b> <span class="op">take(1)</span><br>[(75, p2)]<br>→ in ra <b>p2</b></div>
+</div>
+
+<h3>Ba chi tiết cần nhớ</h3>
+<ol>
+  <li><strong>Swap cũng là <code>mapToPair</code></strong>, chỉ khác là gọi lên một <code>JavaPairRDD</code>. Mỗi phần tử <code>t</code> lúc này là một <code>Tuple2&lt;String, Integer&gt;</code>,
+      tức kiểu <code>T</code> mà bạn hỏi ở bài 2 bây giờ là <code>Tuple2</code>, không còn là <code>String</code>.</li>
+  <li><code>sortByKey()</code> không có tham số sẽ sắp <em>tăng dần</em>. Khi đó <code>take(1)</code> trả về sản phẩm bán <em>ít</em> nhất. Phải viết <code>sortByKey(false)</code>.</li>
+  <li><code>take(1)</code> trả về một <code>List</code>, nên phải viết <code>.get(0)</code> để lấy cặp, rồi <code>._2</code> để lấy productid (lúc này nằm ở vị trí 2 vì đã swap).</li>
+</ol>
+
+<p class="note"><b>Cách khác, không cần sắp xếp:</b> <code>Tuple2&lt;String, Integer&gt; best = total.reduce((a, b) -&gt; a._2 &gt;= b._2 ? a : b);</code>
+Cách này giữ lại cặp có value lớn hơn, chỉ duyệt một lượt và không cần sắp xếp toàn bộ. Đề gợi ý dùng <code>sortByKey</code> + <code>take</code>, nên trong bài thi cứ dùng mẫu chính.
+Còn mẹo "<code>a._2 &gt;= b._2 ? a : b</code>" sẽ quay lại ở bài 5 (max theo từng nhóm).</p>
+
+<p class="note"><b>Câu lý thuyết có thể gặp:</b> <em>"What is the difference between a transformation and an action?"</em> Bạn có thể trả lời:
+<em>"A transformation (map, reduceByKey, sortByKey…) creates a new RDD and is evaluated lazily. An action (take, count, collect, reduce…)
+computes a result that is returned to the driver program, and it triggers the execution of the pending transformations."</em>
+<a class="cite" href="https://spark.apache.org/docs/latest/rdd-programming-guide.html#actions">[Spark guide]</a></p>
+
+<h2>3. Luyện tập</h2>
+
+<div class="exercise fill">
+  <div class="label">Bài A · Chạy code trong đầu</div>
+  <p><code>total</code> = (p1, 30), (p2, 75), (p3, 12), (p4, 40).</p>
+  <p>Phần tử đầu tiên của <code>sorted</code> (với <code>sortByKey(false)</code>): <input data-accept='\(75,"?p2"?\)' data-show="(75, p2)" placeholder="(?, ?)"></p>
+  <p><code>top.get(0)._2</code> = <input data-accept='"?p2"?' data-show="p2"></p>
+  <p>Nếu lỡ viết <code>sortByKey()</code> thì chương trình in ra: <input data-accept='"?p3"?' data-show="p3"></p>
+  <p><code>sorted.take(2)</code> có bao nhiêu phần tử? <input data-accept="2" data-show="2"></p>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="reveal">Xem đáp án</button>
+  <span class="score"></span>
+</div>
+
+<div class="exercise fill">
+  <div class="label">Bài B · Điền vào chỗ trống: Store Q2 / đề 2020</div>
+<pre>JavaPairRDD&lt;Integer, String&gt; swapped =
+    total.mapToPair(t -&gt; new Tuple2&lt;Integer, String&gt;(t.<input data-accept="_2(\(\))?" data-show="_2">, t.<input data-accept="_1(\(\))?" data-show="_1">));
+JavaPairRDD&lt;Integer, String&gt; sorted = swapped.<input data-accept="sortByKey\(false\)" data-show="sortByKey(false)">;
+<input data-accept="List<Tuple2<Integer,String>>" data-show="List<Tuple2<Integer, String>>"> top = sorted.<input data-accept="take\(1\)" data-show="take(1)">;
+System.out.println(top.<input data-accept="get\(0\)" data-show="get(0)">.<input data-accept="_2(\(\))?" data-show="_2">);</pre>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="reveal">Xem đáp án</button>
+  <span class="score"></span>
+</div>
+
+<div class="exercise write">
+  <div class="label">Bài C · Viết từ đầu: Web log, gộp bài 1 và bài 3</div>
+  <p>Dòng log dạng <code>pageId clientIP</code>. <em>"Give the Spark program which prints the pageId with the highest number of accesses."</em>
+  Viết cả phần đếm (bài 1) lẫn phần tìm max (bài 3). Che các mục ở trên lại trước khi viết.</p>
+  <textarea placeholder="JavaRDD<String> data = sc.textFile(inputFile);&#10;..."></textarea>
+  <script type="application/json" class="checks">[
+    {"re": "Tuple2(<String,Integer>|<>)?\\(\\w+\\.split\\(\"[ ,]?\"\\)\\[0\\],1\\)", "msg": "Bước đếm: (pageId, 1), với pageId là cột 0"},
+    {"re": "reduceByKey\\(\\(?(\\w+),(\\w+)\\)?->(\\1\\+\\2|\\2\\+\\1)\\)|reduceByKey\\(Integer::sum\\)", "msg": "reduceByKey((a, b) -> a + b) để có số lượt truy cập mỗi trang"},
+    {"re": "Tuple2(<Integer,String>|<>)?\\((\\w+)\\._2(\\(\\))?,\\2\\._1(\\(\\))?\\)", "msg": "Swap: new Tuple2<Integer, String>(t._2, t._1)"},
+    {"re": "sortByKey\\(false\\)", "msg": "Sắp giảm dần: sortByKey(false)"},
+    {"re": "take\\(1\\)|first\\(\\)", "msg": "Action lấy phần tử đầu: take(1) (hoặc first())"},
+    {"re": "get\\(0\\)\\._2|first\\(\\)\\._2|\\w+\\._2(\\(\\))?\\)", "msg": "Lấy pageId bằng .get(0)._2 (đứng ở vị trí 2 vì đã swap)"},
+    {"re": "System\\.out\\.println", "msg": "In ra bằng System.out.println"}
+  ]</script>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="solution">Xem lời giải</button>
+  <ul class="checklist"></ul>
+  <div class="solution">
+<pre>JavaPairRDD&lt;String, Integer&gt; counts = data.mapToPair(l -&gt;
+        new Tuple2&lt;String, Integer&gt;(l.split(" ")[0], 1))
+    .reduceByKey((a, b) -&gt; a + b);
+
+List&lt;Tuple2&lt;Integer, String&gt;&gt; top = counts
+    .mapToPair(t -&gt; new Tuple2&lt;Integer, String&gt;(t._2, t._1))
+    .sortByKey(false)
+    .take(1);
+System.out.println("Most accessed page: " + top.get(0)._2);</pre>
+  <p class="muted">Có thể viết nối chuỗi như trên hoặc tách từng biến, cả hai đều đúng. Lời giải đã được biên dịch với Spark 3.5.3. Dán bài của bạn vào chat để mình chấm bằng trình biên dịch.</p>
+  </div>
+</div>
+
+<h2>4. Kiểm tra trí nhớ</h2>
+<p class="muted">Trả lời bằng trí nhớ trước, rồi mới xem lại bài.</p>
+
+<div class="exercise mcq" data-correct="2">
+  <div class="label">Câu 1</div>
+  <p>Vì sao phải swap <code>(productid, total)</code> thành <code>(total, productid)</code> trước khi gọi <code>sortByKey</code>?</p>
+  <div class="options">
+    <button>sortByKey nhanh hơn khi key là số</button>
+    <button>take(n) chỉ lấy được phần key thôi</button>
+    <button>sortByKey sắp theo key, không theo value</button>
+    <button>Spark cấm key trùng nhau sau reduce</button>
+  </div>
+  <p class="why">Con số cần so sánh phải nằm ở vị trí key thì <code>sortByKey</code> mới sắp theo nó được.</p>
+</div>
+
+<div class="exercise mcq" data-correct="0">
+  <div class="label">Câu 2</div>
+  <p><code>sortByKey(false)</code> làm gì?</p>
+  <div class="options">
+    <button>sắp xếp giảm dần theo key</button>
+    <button>sắp xếp tăng dần theo key</button>
+    <button>sắp xếp giảm dần theo value</button>
+    <button>giữ nguyên thứ tự như ban đầu</button>
+  </div>
+  <p class="why">Tham số là <code>ascending</code>. <code>false</code> nghĩa là không tăng dần, tức là giảm dần. Không truyền tham số thì mặc định là tăng dần.</p>
+</div>
+
+<div class="exercise mcq" data-correct="1">
+  <div class="label">Câu 3</div>
+  <p><code>sorted.take(1)</code> trả về gì?</p>
+  <div class="options">
+    <button><code>JavaPairRDD&lt;Integer, String&gt;</code> có 1 phần tử</button>
+    <button><code>List&lt;Tuple2&lt;Integer, String&gt;&gt;</code> ở driver</button>
+    <button><code>Tuple2&lt;Integer, String&gt;</code> trên mỗi máy</button>
+    <button><code>JavaRDD&lt;String&gt;</code> chứa productid đầu</button>
+  </div>
+  <p class="why"><code>take</code> là action: kết quả là một <code>List</code> Java bình thường, đã về tới driver. Vì vậy mới phải gọi <code>.get(0)</code>.</p>
+</div>
+
+<div class="exercise mcq" data-correct="3">
+  <div class="label">Câu 4</div>
+  <p>Trong mẫu ở mục 2, dòng nào <em>thực sự</em> khiến Spark bắt đầu tính toán?</p>
+  <div class="options">
+    <button><code>mapToPair</code></button>
+    <button><code>reduceByKey</code></button>
+    <button><code>sortByKey</code></button>
+    <button><code>take</code></button>
+  </div>
+  <p class="why">Ba thao tác đầu là transformation, được tính lazy. <code>take</code> là action đầu tiên trong mẫu, và nó kích hoạt cả chuỗi tính toán.</p>
+</div>
+
+<div class="source">
+  <strong>Nguồn chính nên đọc (10 phút)</strong>
+  Trong <a href="../materials/3-spark.pdf#page=11">3-spark.pdf</a> của giảng viên: slide 11 (transformation và action, lazy), slide 18 (<code>sortByKey</code>), slide 20 (bảng Actions: <code>take</code>, <code>first</code>, <code>collect</code>).
+  Tài liệu chính thức: <a href="https://spark.apache.org/docs/latest/rdd-programming-guide.html#actions">Spark guide: Actions</a>.
+</div>
+
+<div class="ask">
+  <strong>Còn chỗ nào chưa rõ?</strong>
+  Hỏi lại mình (Claude) trong chat, ví dụ "vì sao take trả về List mà không phải RDD?" hay "khi nào dùng first() thay cho take(1)?".
+  Dán bài C vào chat, mình sẽ chấm bằng trình biên dịch Spark thật.
+</div>
+
+<nav class="next">
+  <span><a href="0002-trung-binh-theo-key.html">← Bài 2: Trung bình theo key</a></span>
+  <span><a href="0004-distinct-va-phan-tram.html">Bài 4: distinct() và phần trăm →</a></span>
+</nav>
+
+</main>
+</body>
+</html>

@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Đề thi thử</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/exercises.js" defer></script>
+<style>
+  .timer { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--rule); padding: .5rem 0; margin: 1rem 0; font-family: var(--sans); font-size: .85rem; display: flex; gap: .8rem; align-items: center; flex-wrap: wrap; }
+  .timer .clock { font-family: var(--mono); font-size: 1.1rem; font-weight: 600; min-width: 4.5rem; }
+  .timer .clock.over { color: var(--bad); }
+  .pts { font-family: var(--sans); font-size: .75rem; color: var(--muted); font-weight: 400; }
+</style>
+</head>
+<body>
+<main>
+
+<div class="crumbs"><a href="../reference/spark-rdd-cheatsheet.html">Cheat sheet</a> · <a href="0001-dem-va-tong-theo-key.html">Bài 1</a> · <a href="0002-trung-binh-theo-key.html">Bài 2</a> · <a href="0003-phan-tu-lon-nhat.html">Bài 3</a> · <a href="0004-distinct-va-phan-tram.html">Bài 4</a> · <a href="0005-max-theo-nhom.html">Bài 5</a> · <a href="0006-ly-thuyet.html">Bài 6</a> · Bài 7 / 7 · Thi thử</div>
+<h1>Đề thi thử: 1 giờ, 20 điểm</h1>
+<p class="subtitle">Cùng cấu trúc với đề 2020: 10 điểm lý thuyết, 10 điểm code Spark. Dữ liệu là bài mới, chưa gặp trong các bài trước.</p>
+
+<div class="goal">
+  <strong>Sau bài này</strong>
+  Bạn biết mình đang ở mức điểm nào, câu nào còn mất điểm, và đã làm thử một đề trọn vẹn trong đúng 60 phút.
+  Có thêm một mẫu mới là <code>join</code> (slide 31, 35 của <a href="../materials/3-spark.pdf#page=31">3-spark.pdf</a>), vì đề có thể dùng hai file.
+</div>
+
+<h2>0. Trước khi bấm giờ: join trong 5 phút</h2>
+<p>Hai <code>JavaPairRDD</code> có <b>cùng kiểu key</b> thì ghép được với nhau theo key:</p>
+<pre>JavaPairRDD&lt;<span class="k">K</span>, <span class="v">V</span>&gt;  a;      JavaPairRDD&lt;<span class="k">K</span>, W&gt;  b;
+JavaPairRDD&lt;<span class="k">K</span>, Tuple2&lt;<span class="v">V</span>, W&gt;&gt; ab = a.join(b);   <span class="c">// (k, (v, w)) cho mỗi key có ở cả hai bên</span></pre>
+<p>Thứ tự trong <code>Tuple2&lt;V, W&gt;</code> theo thứ tự gọi: value của <code>a</code> là <code>._2._1</code>, value của <code>b</code> là <code>._2._2</code>.
+Giảng viên dùng đúng mẫu này ở slide 35: <code>products.join(avg)</code> rồi <code>filter(t -&gt; t._2._1._2 &lt; t._2._2)</code>.
+<code>join</code> cũng gây <b>shuffle</b>, vì các cặp cùng key từ hai RDD phải gặp nhau trên một node.</p>
+
+<div class="exercise fill">
+  <div class="label">Thử nhanh</div>
+  <p><code>minutes</code> chứa <code>(m1, 90)</code>, tức (movieId, total). <code>genres</code> chứa <code>(m1, drama)</code>, tức (movieId, genre).</p>
+  <p><code>minutes.join(genres)</code> chứa phần tử: <input data-accept='\("?m1"?,\("?90"?,"?drama"?\)\)' data-show="(m1, (90, drama))" placeholder="(?, (?, ?))"></p>
+  <p>Kiểu của kết quả: <code>JavaPairRDD&lt;String, <input data-accept="Tuple2<Integer,String>" data-show="Tuple2<Integer, String>">&gt;</code></p>
+  <p>Với <code>t</code> là phần tử đó, lấy genre bằng <code>t.<input data-accept="_2(\(\))?\._2(\(\))?" data-show="_2._2"></code></p>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="reveal">Xem đáp án</button>
+  <span class="score"></span>
+</div>
+
+<h2>Luật thi</h2>
+<ul>
+  <li>Bấm giờ 60 phút. Gợi ý chia thời gian: <b>20 phút lý thuyết</b>, <b>40 phút code</b>.</li>
+  <li>Được mở <a href="../reference/spark-rdd-cheatsheet.html">cheat sheet</a> và slide, như thi thật (<em>documents autorisés</em>). Không mở lại bài 1–6.</li>
+  <li>Tốt nhất là <b>viết tay ra giấy</b> trước, rồi gõ lại vào ô. Chỉ bấm "Kiểm tra" khi đã hết giờ.</li>
+  <li>Bộ kiểm tra chỉ dò từ khóa và mẫu code. Điểm thật: dán toàn bộ bài vào chat, mình chấm bằng trình biên dịch Spark và theo thang điểm.</li>
+</ul>
+
+<div class="timer">
+  <span class="clock" id="clock">60:00</span>
+  <button class="btn primary" id="start">Bắt đầu 60 phút</button>
+  <button class="btn" id="reset">Đặt lại</button>
+  <span class="muted" id="tmsg"></span>
+</div>
+
+<h2>Part 1 · Course questions <span class="pts">(10 points)</span></h2>
+<p class="muted"><em>Each answer must be concise (3–5 lines).</em></p>
+
+<div class="exercise write">
+  <div class="label">T1 · 1 point</div>
+  <p><em>Why is the block size in HDFS large (64 MB initially, 128 MB today)?</em></p>
+  <textarea></textarea>
+  <script type="application/json" class="checks">[
+    {"re": "[Mm]ap", "msg": "nói tới map task xử lý một block"},
+    {"re": "[Ss]ignificant|[Ll]ong|[Oo]verhead|[Ss]tart", "msg": "thời gian chạy map phải đáng kể so với chi phí khởi động"},
+    {"re": "[Mm]etadata|NameNode|[Ff]ewer", "msg": "(cộng điểm) ít block hơn, NameNode giữ ít metadata hơn"}
+  ]</script>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="solution">Xem câu mẫu</button>
+  <ul class="checklist"></ul>
+  <div class="solution">
+<pre>Each map task processes one block. A large block makes the execution time of
+a map significant compared to the overhead of starting the task; with small
+blocks there would be many very short maps. It also means fewer blocks, so less
+metadata for the NameNode to manage.</pre>
+  <p class="muted">Slide 8 của <a href="../materials/2-hadoop.pdf#page=8">2-hadoop.pdf</a>: <em>"Block size is significantly large, so that mappers execution time is also significant."</em> Ý NameNode là kiến thức chung, không có trong slide.</p>
+  </div>
+</div>
+
+<div class="exercise write">
+  <div class="label">T2 · 2 points</div>
+  <p><em>Why is Spark faster than Hadoop MapReduce for iterative applications?</em></p>
+  <textarea></textarea>
+  <script type="application/json" class="checks">[
+    {"re": "HDFS|[Dd]isk", "msg": "Hadoop: kết quả trung gian ghi xuống HDFS/đĩa rồi đọc lại giữa các job"},
+    {"re": "[Mm]emory", "msg": "Spark: giữ dữ liệu trong bộ nhớ giữa các phép toán"},
+    {"re": "JVM", "msg": "Hadoop khởi động JVM mới cho mỗi job, Spark dùng một JVM mỗi node"}
+  ]</script>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="solution">Xem câu mẫu</button>
+  <ul class="checklist"></ul>
+  <div class="solution">
+<pre>In Hadoop, the output of each job is written to HDFS (disk) and read again by
+the next job, with many serializations and I/O, and new JVMs are started for
+each job. Spark runs a single JVM per node and keeps intermediate RDDs in
+memory between iterations, going to disk only if memory is not sufficient.</pre>
+  <p class="muted">Slide 4–6 của <a href="../materials/3-spark.pdf#page=4">3-spark.pdf</a>.</p>
+  </div>
+</div>
+
+<div class="exercise write">
+  <div class="label">T3 · 1 point</div>
+  <p><em>What is a combiner in Hadoop and why is it useful?</em></p>
+  <textarea></textarea>
+  <script type="application/json" class="checks">[
+    {"re": "[Mm]ap", "msg": "chạy ở đầu ra của map, trên node của map"},
+    {"re": "[Nn]etwork|[Tt]raffic|[Tt]ransfer", "msg": "giảm lượng dữ liệu gửi qua mạng tới reducer"}
+  ]</script>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="solution">Xem câu mẫu</button>
+  <ul class="checklist"></ul>
+  <div class="solution">
+<pre>A combiner is a function executed at the output of each map, on the map's
+node, which aggregates the pairs with the same key before they are sent to the
+reducers. It reduces the network traffic. It often uses the same function as
+the reduce (e.g. the sum in WordCount).</pre>
+  <p class="muted">Slide 17 của <a href="../materials/2-hadoop.pdf#page=17">2-hadoop.pdf</a>.</p>
+  </div>
+</div>
+
+<div class="exercise write">
+  <div class="label">T4 · 2 points</div>
+  <p><em>A student writes the following code to sum the elements of an RDD. Why is it wrong, and what should be used instead?</em></p>
+<pre>int counter = 0;
+rdd.foreach(x -&gt; counter += x);
+System.out.println("Counter value: " + counter);</pre>
+  <textarea></textarea>
+  <script type="application/json" class="checks">[
+    {"re": "[Ss]eriali[sz]|[Cc]op(y|ied|ies)", "msg": "biến của driver được serialize và copy sang các node"},
+    {"re": "[Nn]otglobal|[Nn]otshared|[Ee]achnode|[Rr]emote|[Ll]ocalcop", "msg": "mỗi node sửa bản copy riêng, không phải biến toàn cục"},
+    {"re": "[Aa]ccumulator", "msg": "dùng Accumulator (hoặc rdd.reduce)"}
+  ]</script>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="solution">Xem câu mẫu</button>
+  <ul class="checklist"></ul>
+  <div class="solution">
+<pre>The foreach is executed on the nodes of the cluster, not in the driver.
+The variable counter is serialized and copied to each node: it is not a global
+variable, each node updates its own copy, so the driver's counter stays 0 (in
+Java this does not even compile, the variable must be effectively final).
+We should use an Accumulator (sc.sc().longAccumulator(...)), or simply
+rdd.reduce((a, b) -> a + b).</pre>
+  <p class="muted">Slide 13 và 24 của <a href="../materials/3-spark.pdf#page=13">3-spark.pdf</a>.</p>
+  </div>
+</div>
+
+<div class="exercise write">
+  <div class="label">T5 · 2 points</div>
+  <p><em>What happens when the instruction <code>JavaRDD&lt;String&gt; data = sc.textFile(inputFile);</code> is executed? When are the data actually loaded?</em></p>
+  <textarea></textarea>
+  <script type="application/json" class="checks">[
+    {"re": "[Nn]ot(yet)?loaded|[Nn]othingis|[Ll]az|[Aa]bstract|[Rr]egister", "msg": "chưa đọc gì: Spark chỉ ghi nhận sẽ đọc file (lazy)"},
+    {"re": "[Aa]ction", "msg": "dữ liệu chỉ được đọc khi có một action"},
+    {"re": "[Pp]artition|[Bb]lock", "msg": "(cộng điểm) đọc theo partition, mỗi partition một block HDFS, trên node chứa nó"}
+  ]</script>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="solution">Xem câu mẫu</button>
+  <ul class="checklist"></ul>
+  <div class="solution">
+<pre>Nothing is read: an RDD is an abstract entity, textFile() only registers that
+the data will be loaded from this file (transformations are lazy). The data
+are actually loaded when an action (count, collect, take, saveAsTextFile...)
+is executed: each partition, corresponding to an HDFS block, is then read in
+parallel on the node where it is stored.</pre>
+  <p class="muted">Slide 10–11 của <a href="../materials/3-spark.pdf#page=10">3-spark.pdf</a>.</p>
+  </div>
+</div>
+
+<div class="exercise write">
+  <div class="label">T6 · 2 points</div>
+  <p><em>In Storm, what are spouts, bolts and topologies? Give one difference between a Storm topology and a MapReduce application.</em></p>
+  <textarea></textarea>
+  <script type="application/json" class="checks">[
+    {"re": "[Ss]pout", "msg": "spout = nguồn dữ liệu"},
+    {"re": "[Bb]olt", "msg": "bolt = đơn vị xử lý, nhận và phát tuple"},
+    {"re": "[Tt]opology", "msg": "topology = đồ thị nối spout và bolt, là một ứng dụng"},
+    {"re": "[Ii]ndefinitely|[Nn]ever(stops|terminates|ends)|[Ff]orever|[Cc]ontinu", "msg": "khác MapReduce: chạy mãi không dừng, trên luồng dữ liệu"}
+  ]</script>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="solution">Xem câu mẫu</button>
+  <ul class="checklist"></ul>
+  <div class="solution">
+<pre>A spout is a data source which emits tuples. A bolt is a processing unit which
+receives tuples, applies a treatment and can emit new tuples to other bolts.
+A topology is the interconnection of spouts and bolts: it is a Storm
+application. Unlike a MapReduce job, which processes stored data and
+terminates, a topology processes a stream continuously and runs indefinitely.</pre>
+  <p class="muted">Slide 3–5 của <a href="../materials/5-storm.pdf#page=3">5-storm.pdf</a>.</p>
+  </div>
+</div>
+
+<h2>Part 2 · Problem <span class="pts">(10 points)</span></h2>
+<p><em>We consider a large file containing the viewing sessions of a video streaming service. For each session, the file includes a line of the form:</em></p>
+<pre>userId movieId minutes</pre>
+<ul>
+  <li><em>userId: the identifier of the user</em></li>
+  <li><em>movieId: the identifier of the movie</em></li>
+  <li><em>minutes: the number of minutes watched during the session (an integer)</em></li>
+</ul>
+<p><em>A user may watch the same movie in several sessions. The fields can be extracted from a line L with <code>L.split(" ")[0]</code>, <code>L.split(" ")[1]</code>, etc. You have the following RDD, initialized from a file stored in HDFS:</em></p>
+<pre>JavaRDD&lt;String&gt; data = sc.textFile(inputFile);</pre>
+
+<div class="exercise write">
+  <div class="label">P1 · 2 points</div>
+  <p><em>Give the Spark program which computes, for each movie, the total number of minutes watched.</em></p>
+  <textarea></textarea>
+  <script type="application/json" class="checks">[
+    {"re": "Tuple2(<String,Integer>|<>)?\\(\\w+\\.split\\(\"[ ,]?\"\\)\\[1\\],", "msg": "key = movieId, tức cột [1]"},
+    {"re": "Integer\\.parseInt\\(\\w+\\.split\\(\"[ ,]?\"\\)\\[2\\]\\)", "msg": "value = Integer.parseInt(cột [2])"},
+    {"re": "reduceByKey\\(\\(?(\\w+),(\\w+)\\)?->(\\1\\+\\2|\\2\\+\\1)\\)|reduceByKey\\(Integer::sum\\)", "msg": "reduceByKey((a, b) -> a + b)"},
+    {"re": "^(?![\\s\\S]*distinct)", "msg": "không dùng distinct(): mọi phiên xem đều được cộng"}
+  ]</script>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="solution">Xem lời giải</button>
+  <ul class="checklist"></ul>
+  <div class="solution">
+<pre>JavaPairRDD&lt;String, Integer&gt; minutes = data
+    .mapToPair(l -&gt; new Tuple2&lt;String, Integer&gt;(l.split(" ")[1], Integer.parseInt(l.split(" ")[2])))
+    .reduceByKey((a, b) -&gt; a + b);
+minutes.saveAsTextFile(outputFile);</pre>
+  <p class="muted">Mẫu 1 (bài 1). Thang điểm: cặp đúng 1 điểm, reduceByKey 0.5, xuất kết quả 0.5.</p>
+  </div>
+</div>
+
+<div class="exercise write">
+  <div class="label">P2 · 2 points</div>
+  <p><em>Give the Spark program which computes, for each movie, the number of different users who watched it.</em><br>
+  <span class="muted"><em>Indication: any RDD provides the distinct() method which removes duplicates.</em></span></p>
+  <textarea></textarea>
+  <script type="application/json" class="checks">[
+    {"re": "Tuple2(<String,String>|<>)?\\(\\w+\\.split\\(\"[ ,]?\"\\)\\[1\\],\\w+\\.split\\(\"[ ,]?\"\\)\\[0\\]\\)", "msg": "cặp (movieId, userId), tức cột [1] rồi cột [0]"},
+    {"re": "\\.distinct\\(\\)", "msg": "distinct() để bỏ các phiên trùng của cùng một user"},
+    {"re": "Tuple2(<String,Integer>|<>)?\\((\\w+)\\._1(\\(\\))?,1\\)", "msg": "sau distinct: (movieId, 1)"},
+    {"re": "reduceByKey\\(\\(?(\\w+),(\\w+)\\)?->(\\1\\+\\2|\\2\\+\\1)\\)|reduceByKey\\(Integer::sum\\)", "msg": "reduceByKey((a, b) -> a + b)"}
+  ]</script>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="solution">Xem lời giải</button>
+  <ul class="checklist"></ul>
+  <div class="solution">
+<pre>JavaPairRDD&lt;String, Integer&gt; viewers = data
+    .mapToPair(l -&gt; new Tuple2&lt;String, String&gt;(l.split(" ")[1], l.split(" ")[0]))
+    .distinct()
+    .mapToPair(t -&gt; new Tuple2&lt;String, Integer&gt;(t._1, 1))
+    .reduceByKey((a, b) -&gt; a + b);</pre>
+  <p class="muted">Mẫu 4 (bài 4). P1 và P2 đặt cạnh nhau có chủ ý: P1 cộng <em>mọi</em> phiên, P2 đếm số user <em>khác nhau</em>. Đề 2020 cũng đặt hai câu như vậy liền nhau.</p>
+  </div>
+</div>
+
+<div class="exercise write">
+  <div class="label">P3 · 2 points</div>
+  <p><em>Complete the previous program to print the movieId of the movie watched by the largest number of different users.</em><br>
+  <span class="muted"><em>Indication: you can use the methods sortByKey() and take(n) described in the lecture.</em></span></p>
+  <textarea></textarea>
+  <script type="application/json" class="checks">[
+    {"re": "Tuple2(<Integer,String>|<>)?\\((\\w+)\\._2(\\(\\))?,\\2\\._1(\\(\\))?\\)", "msg": "đảo cặp: (t._2, t._1), kiểu Tuple2<Integer, String>"},
+    {"re": "sortByKey\\(false\\)", "msg": "sortByKey(false): giảm dần"},
+    {"re": "take\\(1\\)", "msg": "take(1), trả về List"},
+    {"re": "get\\(0\\)\\._2", "msg": "in get(0)._2, tức movieId (sau khi đảo)"}
+  ]</script>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="solution">Xem lời giải</button>
+  <ul class="checklist"></ul>
+  <div class="solution">
+<pre>List&lt;Tuple2&lt;Integer, String&gt;&gt; top = viewers
+    .mapToPair(t -&gt; new Tuple2&lt;Integer, String&gt;(t._2, t._1))
+    .sortByKey(false)
+    .take(1);
+System.out.println(top.get(0)._2);</pre>
+  <p class="muted">Mẫu 3 (bài 3).</p>
+  </div>
+</div>
+
+<div class="exercise write">
+  <div class="label">P4 · 2 points</div>
+  <p><em>Give the Spark program which computes, for each user, the movie this user watched the longest (in total minutes).</em><br>
+  <span class="muted"><em>Indication: you can create a JavaPairRDD ((userId, movieId), minutes), then transform it into a JavaPairRDD (userId, (movieId, total)).</em></span></p>
+  <textarea></textarea>
+  <script type="application/json" class="checks">[
+    {"re": "JavaPairRDD<Tuple2<String,String>,Integer>", "msg": "kiểu key ghép: JavaPairRDD<Tuple2<String, String>, Integer>"},
+    {"re": "Tuple2(<String,String>|<>)?\\(\\w+\\.split\\(\"[ ,]?\"\\)\\[0\\],\\w+\\.split\\(\"[ ,]?\"\\)\\[1\\]\\),Integer\\.parseInt\\(\\w+\\.split\\(\"[ ,]?\"\\)\\[2\\]\\)\\)", "msg": "((userId, movieId), minutes), value là số phút chứ không phải 1"},
+    {"re": "reduceByKey\\(\\(?(\\w+),(\\w+)\\)?->(\\1\\+\\2|\\2\\+\\1)\\)|reduceByKey\\(Integer::sum\\)", "msg": "cộng số phút cho mỗi cặp (user, movie)"},
+    {"re": "Tuple2(<String,Tuple2<String,Integer>>|<>)?\\((\\w+)\\._1(\\(\\))?\\._1(\\(\\))?,newTuple2(<String,Integer>|<>)?\\(\\2\\._1(\\(\\))?\\._2(\\(\\))?,\\2\\._2(\\(\\))?\\)\\)", "msg": "đổi key: (t._1._1, (t._1._2, t._2)). User là ._1._1 lần này"},
+    {"re": "reduceByKey\\(\\(?(\\w+),(\\w+)\\)?->\\1\\._2(\\(\\))?>=?\\2\\._2(\\(\\))?\\?\\1:\\2\\)|reduceByKey\\(\\(?(\\w+),(\\w+)\\)?->\\6\\._2(\\(\\))?<=?\\5\\._2(\\(\\))?\\?\\5:\\6\\)", "msg": "reduceByKey((a, b) -> a._2 >= b._2 ? a : b)"}
+  ]</script>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="solution">Xem lời giải</button>
+  <ul class="checklist"></ul>
+  <div class="solution">
+<pre>JavaPairRDD&lt;Tuple2&lt;String, String&gt;, Integer&gt; um = data
+    .mapToPair(l -&gt; new Tuple2&lt;Tuple2&lt;String, String&gt;, Integer&gt;(
+        new Tuple2&lt;String, String&gt;(l.split(" ")[0], l.split(" ")[1]),
+        Integer.parseInt(l.split(" ")[2])))
+    .reduceByKey((a, b) -&gt; a + b);
+
+JavaPairRDD&lt;String, Tuple2&lt;String, Integer&gt;&gt; favorite = um
+    .mapToPair(t -&gt; new Tuple2&lt;String, Tuple2&lt;String, Integer&gt;&gt;(t._1._1,
+        new Tuple2&lt;String, Integer&gt;(t._1._2, t._2)))
+    .reduceByKey((a, b) -&gt; a._2 &gt;= b._2 ? a : b);
+favorite.saveAsTextFile(outputFile);</pre>
+  <p class="muted">Mẫu 6 (bài 5), với hai thay đổi. Value là số phút chứ không phải 1. Key ghép là (user, movie) nên user nằm ở <code>._1._1</code>, khác Web log Q4 là <code>._1._2</code>.</p>
+  </div>
+</div>
+
+<div class="exercise write">
+  <div class="label">P5 · 2 points</div>
+  <p><em>A second file gives the genre of each movie, with one line per movie of the form <code>movieId genre</code>. It is available as:</em></p>
+<pre>JavaRDD&lt;String&gt; movies = sc.textFile(moviesFile);</pre>
+  <p><em>Using the result of P1, give the Spark program which computes the total number of minutes watched for each genre.</em><br>
+  <span class="muted"><em>Indication: you can use the join() method described in the lecture.</em></span></p>
+  <textarea></textarea>
+  <script type="application/json" class="checks">[
+    {"re": "Tuple2(<String,String>|<>)?\\(\\w+\\.split\\(\"[ ,]?\"\\)\\[0\\],\\w+\\.split\\(\"[ ,]?\"\\)\\[1\\]\\)", "msg": "từ movies: cặp (movieId, genre)"},
+    {"re": "\\.join\\(\\w+\\)", "msg": "join hai RDD theo movieId"},
+    {"re": "JavaPairRDD<String,Tuple2<(Integer,String|String,Integer)>>", "msg": "kiểu sau join: JavaPairRDD<String, Tuple2<Integer, String>>"},
+    {"re": "Tuple2(<String,Integer>|<>)?\\((\\w+)\\._2(\\(\\))?\\._[12](\\(\\))?,\\2\\._2(\\(\\))?\\._[12](\\(\\))?\\)", "msg": "đổi key: (genre, minutes) = (t._2._2, t._2._1)"},
+    {"re": "reduceByKey\\(\\(?(\\w+),(\\w+)\\)?->(\\1\\+\\2|\\2\\+\\1)\\)|reduceByKey\\(Integer::sum\\)", "msg": "cộng theo genre: reduceByKey((a, b) -> a + b)"}
+  ]</script>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="solution">Xem lời giải</button>
+  <ul class="checklist"></ul>
+  <div class="solution">
+<pre>JavaPairRDD&lt;String, String&gt; genres = movies
+    .mapToPair(l -&gt; new Tuple2&lt;String, String&gt;(l.split(" ")[0], l.split(" ")[1]));
+
+JavaPairRDD&lt;String, Tuple2&lt;Integer, String&gt;&gt; joined = minutes.join(genres);
+
+JavaPairRDD&lt;String, Integer&gt; perGenre = joined
+    .mapToPair(t -&gt; new Tuple2&lt;String, Integer&gt;(t._2._2, t._2._1))
+    .reduceByKey((a, b) -&gt; a + b);
+perGenre.saveAsTextFile(outputFile);</pre>
+  <p class="muted">Mẫu mới. <code>minutes</code> là kết quả của P1: (movieId, total). Sau join được (movieId, (total, genre)). Lấy genre làm key rồi cộng lại, vì nhiều phim có cùng một genre.</p>
+  </div>
+</div>
+
+<div class="exercise write">
+  <div class="label">Bonus · Spark Streaming (không tính điểm)</div>
+  <p><em>The sessions now arrive as a stream. Every minute, print the total number of minutes watched for each movie during the last hour. You have:</em></p>
+<pre>JavaStreamingContext ssc = new JavaStreamingContext(conf, Durations.minutes(1));
+JavaReceiverInputDStream&lt;String&gt; lines = ssc.socketTextStream("localhost", 9999);</pre>
+  <textarea></textarea>
+  <script type="application/json" class="checks">[
+    {"re": "JavaPairDStream<String,Integer>", "msg": "kiểu JavaPairDStream<String, Integer> thay cho JavaPairRDD"},
+    {"re": "reduceByKeyAndWindow\\(", "msg": "reduceByKeyAndWindow"},
+    {"re": "Durations\\.minutes\\(60\\)|Durations\\.hours\\(1\\)|Durations\\.seconds\\(3600\\)", "msg": "window length = 60 phút"},
+    {"re": "Durations\\.minutes\\(1\\)\\)|Durations\\.seconds\\(60\\)\\)", "msg": "slide interval = 1 phút"},
+    {"re": "\\.start\\(\\)", "msg": "ssc.start() (và ssc.awaitTermination())"}
+  ]</script>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="solution">Xem lời giải</button>
+  <ul class="checklist"></ul>
+  <div class="solution">
+<pre>JavaPairDStream&lt;String, Integer&gt; pm = lines
+    .mapToPair(l -&gt; new Tuple2&lt;String, Integer&gt;(l.split(" ")[1], Integer.parseInt(l.split(" ")[2])));
+JavaPairDStream&lt;String, Integer&gt; lastHour = pm
+    .reduceByKeyAndWindow((a, b) -&gt; a + b, Durations.minutes(60), Durations.minutes(1));
+lastHour.print();
+ssc.start();
+ssc.awaitTermination();</pre>
+  <p class="muted">Giống P1, chỉ thay <code>reduceByKey</code> bằng <code>reduceByKeyAndWindow(f, window, slide)</code>. Cùng dạng với slide 16–17 của <a href="../materials/4-streaming.pdf#page=16">4-streaming.pdf</a>. Đã biên dịch với spark-streaming 3.5.3.</p>
+  </div>
+</div>
+
+<h2>Sau khi hết giờ</h2>
+<table>
+  <tr><th>Tổng điểm</th><th>Ý nghĩa</th><th>Làm gì tiếp</th></tr>
+  <tr><td>≥ 14 / 20</td><td>Qua môn chắc chắn</td><td>In cheat sheet, đánh dấu các slide được trích trong bài 6</td></tr>
+  <tr><td>10–13</td><td>Qua, nhưng sát</td><td>Làm lại câu mất điểm sau 1 ngày, không nhìn lời giải</td></tr>
+  <tr><td>&lt; 10</td><td>Chưa an toàn</td><td>Hỏi mình một đề thử thứ hai, tập trung vào phần yếu</td></tr>
+</table>
+
+<div class="source">
+  <strong>Nguồn chính nên đọc (5 phút)</strong>
+  Slide 30–35 của <a href="../materials/3-spark.pdf#page=30">3-spark.pdf</a>: bài tập Store của giảng viên, có cả <code>join</code>, <code>filter</code> và <code>countByKey</code>.
+  Đây là bài gần đề thi nhất trong slide.
+</div>
+
+<div class="ask">
+  <strong>Nộp bài để chấm</strong>
+  Dán toàn bộ phần trả lời (T1–T6, P1–P5) vào chat. Mình sẽ biên dịch phần code với Spark 3.5.3, chấm theo thang điểm và chỉ ra câu nào mất điểm.
+  Muốn một đề thử thứ hai với dữ liệu khác, cứ nói.
+</div>
+
+<nav class="next">
+  <span><a href="0006-ly-thuyet.html">← Bài 6: Lý thuyết</a></span>
+  <span><a href="../reference/spark-rdd-cheatsheet.html">Cheat sheet →</a></span>
+</nav>
+
+</main>
+<script>
+(function () {
+  var KEY = "mock-exam-start", LEN = 60 * 60 * 1000, t = null;
+  var clock = document.getElementById("clock"), msg = document.getElementById("tmsg");
+  function get() { try { return +localStorage.getItem(KEY) || 0; } catch (e) { return 0; } }
+  function set(v) { try { v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch (e) {} }
+  var start = get();
+  function tick() {
+    if (!start) { clock.textContent = "60:00"; clock.classList.remove("over"); msg.textContent = ""; return; }
+    var left = LEN - (Date.now() - start), a = Math.abs(left);
+    var m = Math.floor(a / 60000), s = Math.floor(a / 1000) % 60;
+    clock.textContent = (left < 0 ? "+" : "") + String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+    clock.classList.toggle("over", left < 0);
+    msg.textContent = left < 0 ? "Hết giờ. Bấm Kiểm tra từng câu, rồi dán bài vào chat." : (left < LEN * 2 / 3 && left > LEN * 2 / 3 - 60000 ? "Đã 20 phút: chuyển sang phần code." : "");
+  }
+  document.getElementById("start").addEventListener("click", function () { if (!start) { start = Date.now(); set(start); } });
+  document.getElementById("reset").addEventListener("click", function () { start = 0; set(0); tick(); });
+  tick(); t = setInterval(tick, 1000);
+})();
+</script>
+</body>
+</html>

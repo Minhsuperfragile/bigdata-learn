@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Max theo từng nhóm</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/exercises.js" defer></script>
+</head>
+<body>
+<main>
+
+<div class="crumbs"><a href="../reference/spark-rdd-cheatsheet.html">Cheat sheet</a> · <a href="0001-dem-va-tong-theo-key.html">Bài 1</a> · <a href="0002-trung-binh-theo-key.html">Bài 2</a> · <a href="0003-phan-tu-lon-nhat.html">Bài 3</a> · <a href="0004-distinct-va-phan-tram.html">Bài 4</a> · Bài 5 / 7 · Spark RDD</div>
+<h1>Max theo từng nhóm</h1>
+<p class="subtitle">Key ghép, đổi key, rồi reduceByKey giữ lại cái lớn hơn.</p>
+
+<div class="goal">
+  <strong>Sau bài này</strong>
+  Bạn viết được Web log Q4 trong <a href="../materials/exercises.pdf">exercises.pdf</a>, câu khó nhất trong các đề cũ:
+  <em>"Give the Spark program which computes for each client the most accessed page."</em>
+  Đề có gợi ý: <em>"create a JavaPairRDD ((pageId, clientIP), 1), then add the 1s for each page-client pair. Then transform it into a JavaPairRDD
+  (clientIP, (pageId, total)) and do a reduceByKey which keeps, for each client, only the page with the maximal total."</em>
+</div>
+
+<div class="exercise fill">
+  <div class="label">Khởi động · ôn bài 4 và bài 2 (đừng mở lại)</div>
+  <p>Số trang <em>khác nhau</em> mà mỗi client đã truy cập (dòng <code>pageId clientIP</code>):</p>
+<pre>JavaPairRDD&lt;String, Integer&gt; nbPages = data
+    .mapToPair(l -&gt; new Tuple2&lt;String, String&gt;(l.split(" ")[<input data-accept="1" data-show="1">], l.split(" ")[<input data-accept="0" data-show="0">]))
+    .<input data-accept="distinct\(\)" data-show="distinct()">
+    .mapToPair(t -&gt; new Tuple2&lt;String, Integer&gt;(t._1, 1))
+    .reduceByKey((a, b) -&gt; a + b);</pre>
+  <p>Với <code>t = (36, 3)</code> là (tổng, số lượng), trung bình là <code>(double) t.<input data-accept="_1(\(\))?" data-show="_1"> / t.<input data-accept="_2(\(\))?" data-show="_2"></code></p>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="reveal">Xem đáp án</button>
+  <span class="score"></span>
+</div>
+
+<h2>1. Ba bước theo đúng gợi ý của đề</h2>
+
+<p>Câu hỏi có <em>hai</em> "chiều": đếm theo cặp (trang, client), rồi chọn max <em>trong mỗi client</em>. Không gom được cả hai việc vào một <code>reduceByKey</code>,
+nên ta làm hai lần, và đổi key ở giữa.</p>
+
+<h3>Bước 1. Key ghép: đếm mỗi cặp (page, client)</h3>
+<p>Key không bắt buộc phải là <code>String</code>. Key có thể là một <code>Tuple2</code>, và hai key bằng nhau khi cả hai thành phần bằng nhau.</p>
+<pre>JavaPairRDD&lt;<span class="k">Tuple2&lt;String, String&gt;</span>, <span class="v">Integer</span>&gt; pc = data.mapToPair(l -&gt;
+    new Tuple2&lt;Tuple2&lt;String, String&gt;, Integer&gt;(
+        <span class="k">new Tuple2&lt;String, String&gt;(l.split(" ")[0], l.split(" ")[1])</span>, <span class="v">1</span>));
+JavaPairRDD&lt;Tuple2&lt;String, String&gt;, Integer&gt; pcCount = pc.reduceByKey((a, b) -&gt; a + b);</pre>
+
+<h3>Bước 2. Đổi key: ((page, client), total) → (client, (page, total))</h3>
+<p>Bây giờ cần nhóm theo client, nên client phải lên làm key. Page và total đi cùng nhau xuống value. Đây là chỗ hay viết nhầm, nên hãy đọc kỹ địa chỉ của từng phần:</p>
+<pre><span class="c">//  t = ((p1, c1), 3)
+//  t._1     = (p1, c1)     t._1._1 = p1  (page)
+//  t._2     = 3            t._1._2 = c1  (client)</span>
+JavaPairRDD&lt;String, Tuple2&lt;String, Integer&gt;&gt; byClient = pcCount.mapToPair(t -&gt;
+    new Tuple2&lt;String, Tuple2&lt;String, Integer&gt;&gt;(<span class="k">t._1._2</span>,
+        <span class="v">new Tuple2&lt;String, Integer&gt;(t._1._1, t._2)</span>));</pre>
+
+<h3>Bước 3. reduceByKey giữ cái lớn hơn</h3>
+<pre>JavaPairRDD&lt;String, Tuple2&lt;String, Integer&gt;&gt; best =
+    byClient.reduceByKey((a, b) -&gt; a._2 &gt;= b._2 ? a : b);</pre>
+<p><code>a</code> và <code>b</code> là hai value của cùng một client, tức hai cặp <code>(page, total)</code>.
+<code>cond ? x : y</code> là toán tử ba ngôi của Java: nếu <code>cond</code> đúng thì trả về <code>x</code>, ngược lại trả về <code>y</code>.
+Hàm "lấy cái lớn hơn" vừa giao hoán vừa kết hợp, nên dùng được trong <code>reduceByKey</code>
+<a class="cite" href="../materials/3-spark.pdf#page=12">[slide 12]</a>. Đây chính là mẹo <code>reduce</code> đã nhắc ở bài 3, giờ áp dụng cho từng key.</p>
+
+<div class="flow">
+  <div class="stage"><b>pcCount</b> <span class="op">reduceByKey</span><br>((p1, c1), 3)<br>((p2, c1), 5)<br>((p1, c2), 2)</div>
+  <div class="stage"><b>byClient</b> <span class="op">mapToPair</span><br>(c1, (p1, 3))<br>(c1, (p2, 5))<br>(c2, (p1, 2))</div>
+  <div class="stage"><b>best</b> <span class="op">reduceByKey</span><br>(c1, (p2, 5))<br>(c2, (p1, 2))</div>
+</div>
+
+<p class="note"><b>Đề chỉ ghi "computes"</b>, nên dừng ở RDD <code>best</code> là đủ. Nếu đề bắt in ra thì dùng
+<code>best.saveAsTextFile(outputFile)</code>, hoặc duyệt <code>best.collect()</code> rồi <code>println</code>. Cả hai cách đã được biên dịch thử.</p>
+
+<h2>2. Luyện tập</h2>
+
+<div class="exercise fill">
+  <div class="label">Bài A · Đọc địa chỉ trong Tuple2 lồng nhau</div>
+  <p><code>t = ((p1, c1), 3)</code>:
+     <code>t._1._1</code> = <input data-accept='"?p1"?' data-show="p1">
+     · <code>t._1._2</code> = <input data-accept='"?c1"?' data-show="c1">
+     · <code>t._2</code> = <input data-accept="3" data-show="3"></p>
+  <p><code>u = (c1, (p1, 3))</code>:
+     <code>u._1</code> = <input data-accept='"?c1"?' data-show="c1">
+     · <code>u._2._1</code> = <input data-accept='"?p1"?' data-show="p1">
+     · <code>u._2._2</code> = <input data-accept="3" data-show="3"></p>
+  <p>Trong <code>reduceByKey((a, b) -&gt; …)</code> của bước 3, muốn lấy <em>total</em> của <code>a</code> thì viết <code>a.</code><input data-accept="_2(\(\))?" data-show="_2"></p>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="reveal">Xem đáp án</button>
+  <span class="score"></span>
+</div>
+
+<div class="exercise fill">
+  <div class="label">Bài B · Chạy code trong đầu</div>
+<pre>p1 c1
+p2 c1
+p2 c1
+p1 c2
+p3 c2
+p3 c2
+p3 c2</pre>
+  <p><code>pcCount</code>: ((p1, c1), <input data-accept="1" data-show="1">) · ((p2, c1), <input data-accept="2" data-show="2">) · ((p1, c2), <input data-accept="1" data-show="1">) · ((p3, c2), <input data-accept="3" data-show="3">)</p>
+  <p><code>byClient</code> chứa phần tử của <code>((p3, c2), 3)</code> dưới dạng: <input data-accept='\("?c2"?,\("?p3"?,3\)\)' data-show="(c2, (p3, 3))" placeholder="(?, (?, ?))"></p>
+  <p><code>best</code>: c1 → <input data-accept='\("?p2"?,2\)' data-show="(p2, 2)" placeholder="(?, ?)"> · c2 → <input data-accept='\("?p3"?,3\)' data-show="(p3, 3)" placeholder="(?, ?)"></p>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="reveal">Xem đáp án</button>
+  <span class="score"></span>
+</div>
+
+<div class="exercise write">
+  <div class="label">Bài C · Viết từ đầu: Web log Q4</div>
+  <p><em>"Give the Spark program which computes for each client the most accessed page."</em> Dòng log dạng <code>pageId clientIP</code>.
+  Che mục 1 lại, chỉ nhìn ba dòng gợi ý của đề ở đầu bài.</p>
+  <textarea placeholder="JavaRDD<String> data = sc.textFile(inputFile);&#10;..."></textarea>
+  <script type="application/json" class="checks">[
+    {"re": "JavaPairRDD<Tuple2<String,String>,Integer>", "msg": "Kiểu key ghép: JavaPairRDD<Tuple2<String, String>, Integer>"},
+    {"re": "Tuple2(<String,String>|<>)?\\(\\w+\\.split\\(\"[ ,]?\"\\)\\[0\\],\\w+\\.split\\(\"[ ,]?\"\\)\\[1\\]\\),1\\)", "msg": "Bước 1: ((pageId, clientIP), 1)"},
+    {"re": "reduceByKey\\(\\(?(\\w+),(\\w+)\\)?->(\\1\\+\\2|\\2\\+\\1)\\)|reduceByKey\\(Integer::sum\\)", "msg": "Bước 1: reduceByKey((a, b) -> a + b)"},
+    {"re": "Tuple2(<String,Tuple2<String,Integer>>|<>)?\\((\\w+)\\._1(\\(\\))?\\._2(\\(\\))?,newTuple2(<String,Integer>|<>)?\\(\\2\\._1(\\(\\))?\\._1(\\(\\))?,\\2\\._2(\\(\\))?\\)\\)", "msg": "Bước 2: (t._1._2, (t._1._1, t._2)), tức (client, (page, total))"},
+    {"re": "JavaPairRDD<String,Tuple2<String,Integer>>", "msg": "Kiểu sau khi đổi key: JavaPairRDD<String, Tuple2<String, Integer>>"},
+    {"re": "reduceByKey\\(\\(?(\\w+),(\\w+)\\)?->\\1\\._2(\\(\\))?>=?\\2\\._2(\\(\\))?\\?\\1:\\2\\)|reduceByKey\\(\\(?(\\w+),(\\w+)\\)?->\\6\\._2(\\(\\))?<=?\\5\\._2(\\(\\))?\\?\\5:\\6\\)", "msg": "Bước 3: reduceByKey((a, b) -> a._2 >= b._2 ? a : b)"}
+  ]</script>
+  <button class="btn primary" data-action="check">Kiểm tra</button>
+  <button class="btn" data-action="solution">Xem lời giải</button>
+  <ul class="checklist"></ul>
+  <div class="solution">
+<pre>JavaPairRDD&lt;Tuple2&lt;String, String&gt;, Integer&gt; pcCount = data.mapToPair(l -&gt;
+        new Tuple2&lt;Tuple2&lt;String, String&gt;, Integer&gt;(
+            new Tuple2&lt;String, String&gt;(l.split(" ")[0], l.split(" ")[1]), 1))
+    .reduceByKey((a, b) -&gt; a + b);
+
+JavaPairRDD&lt;String, Tuple2&lt;String, Integer&gt;&gt; byClient = pcCount.mapToPair(t -&gt;
+    new Tuple2&lt;String, Tuple2&lt;String, Integer&gt;&gt;(t._1._2,
+        new Tuple2&lt;String, Integer&gt;(t._1._1, t._2)));
+
+JavaPairRDD&lt;String, Tuple2&lt;String, Integer&gt;&gt; best =
+    byClient.reduceByKey((a, b) -&gt; a._2 &gt;= b._2 ? a : b);</pre>
+  <p class="muted">Lời giải đã được biên dịch với Spark 3.5.3. Dán bài của bạn vào chat để mình chấm bằng trình biên dịch.</p>
+  </div>
+</div>
+
+<h2>3. Kiểm tra trí nhớ</h2>
+<p class="muted">Trả lời bằng trí nhớ trước, rồi mới xem lại bài.</p>
+
+<div class="exercise mcq" data-correct="1">
+  <div class="label">Câu 1</div>
+  <p>Vì sao bước 1 dùng key ghép <code>(pageId, clientIP)</code> chứ không dùng key <code>clientIP</code>?</p>
+  <div class="options">
+    <button>vì Spark yêu cầu mọi key là Tuple2</button>
+    <button>để đếm số lượt cho mỗi cặp trang–client</button>
+    <button>để bỏ các dòng trùng trong file log</button>
+    <button>vì clientIP không thể dùng làm key được</button>
+  </div>
+  <p class="why">Phải biết mỗi client vào <em>mỗi trang</em> bao nhiêu lần thì mới so sánh được. Key chỉ có clientIP thì chỉ đếm được tổng số lượt của client đó.</p>
+</div>
+
+<div class="exercise mcq" data-correct="3">
+  <div class="label">Câu 2</div>
+  <p><code>t = ((p1, c1), 3)</code>. Biểu thức nào trả về <code>c1</code>?</p>
+  <div class="options">
+    <button><code>t._1._1</code></button>
+    <button><code>t._2._1</code></button>
+    <button><code>t._2</code></button>
+    <button><code>t._1._2</code></button>
+  </div>
+  <p class="why"><code>t._1</code> là <code>(p1, c1)</code>, và phần thứ hai của nó là <code>c1</code>. Còn <code>t._2</code> là 3, không có <code>._1</code>.</p>
+</div>
+
+<div class="exercise mcq" data-correct="0">
+  <div class="label">Câu 3</div>
+  <p><code>(a, b) -&gt; a._2 &gt;= b._2 ? a : b</code> trả về gì?</p>
+  <div class="options">
+    <button>cặp (page, total) có total lớn hơn</button>
+    <button>tổng của hai total a và b</button>
+    <button>page có tên đứng trước theo alphabet</button>
+    <button>true nếu total của a lớn hơn</button>
+  </div>
+  <p class="why">Toán tử ba ngôi chọn trả về <code>a</code> hoặc <code>b</code>, tức nguyên cả cặp. Nhờ vậy giữ được tên trang đi kèm với total.</p>
+</div>
+
+<div class="exercise mcq" data-correct="2">
+  <div class="label">Câu 4 · áp dụng sang bài khác</div>
+  <p>Dòng <code>storeid productid number totalprice</code>. <em>"For each store, find the product with the highest number of items sold."</em> Bước 1 tạo cặp gì?</p>
+  <div class="options">
+    <button>((productid, storeid), 1)</button>
+    <button>(storeid, (productid, number))</button>
+    <button>((storeid, productid), number)</button>
+    <button>((storeid, productid), 1)</button>
+  </div>
+  <p class="why">Cần tổng <em>số món</em>, nên value là number chứ không phải 1. Sau đó đổi key thành (storeid, (productid, total)) rồi giữ max. Bỏ qua bước 1 mà đi thẳng sang (storeid, (productid, number)) thì sẽ so sánh từng giao dịch, chưa cộng dồn.</p>
+</div>
+
+<div class="source">
+  <strong>Nguồn chính nên đọc (8 phút)</strong>
+  Đề Web log trong <a href="../materials/exercises.pdf">exercises.pdf</a> (Q1–Q4 liền nhau). Đọc thêm slide 35 trong <a href="../materials/3-spark.pdf#page=35">3-spark.pdf</a>:
+  giảng viên cũng dùng Tuple2 lồng nhau (<code>t._2._1._2</code>) và đổi key bằng <code>mapToPair</code>.
+</div>
+
+<div class="ask">
+  <strong>Còn chỗ nào chưa rõ?</strong>
+  Hỏi lại mình (Claude) trong chat, ví dụ "vì sao Tuple2 làm key được?" hay "viết bằng PairFunction class thì thế nào?".
+  Dán bài C vào chat, mình sẽ chấm bằng trình biên dịch Spark thật.
+</div>
+
+<nav class="next">
+  <span><a href="0004-distinct-va-phan-tram.html">← Bài 4: distinct() và phần trăm</a></span>
+  <span><a href="0006-ly-thuyet.html">Bài 6: Lý thuyết →</a></span>
+</nav>
+
+</main>
+</body>
+</html>
